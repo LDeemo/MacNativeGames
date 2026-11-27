@@ -1427,6 +1427,7 @@ static void patch_capture_res(Module *m) {
     fprintf(stderr, "[botw] UI capture textures x%.2f for the %u-pixel canvas (panes %.0f layout units wide or more and under a quarter screen; "
             "stubs at main+%#llx; TOTK_CAPTURE_RES=0 keeps 720p)\n", k, h, min_w, (unsigned long long)stub);
 }
+#include "botw_assists_patch.h"   /* 1.9.0 assists: after g_capture_stub, whose tail the veneers follow */
 #endif
 
 /* TOTK_PCHTXT=<file> (runtime/pchtxt.h, the reader both games share), 1.9.0 and 1.6.0 (1.6.0 untested: no 1.6.0 game
@@ -1451,6 +1452,9 @@ void runtime_game_patches(Module *m) {
 #endif
     patch_font_size(m);
     patch_capture_res(m);   /* after patch_font_size: its stubs follow the typing-speed stub */
+#ifdef GAME_BOTW190
+    botw_assist_install(m);   /* stamina, arrows, durability, god mode, one-hit kill, rupees; the veneers follow the capture stub */
+#endif
     botw_aspect_install(m);
     botw_vr_camera_install(m);
     botw_vr_projection_install(m);
