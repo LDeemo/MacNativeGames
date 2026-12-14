@@ -11,6 +11,7 @@ typedef struct {
  const Symbol *symbols; unsigned nsym; const Reloc *relocs; unsigned nreloc;
  const Gate *gates; unsigned ngate; unsigned *hash, hash_mask;
  uint8_t *base; unsigned relative, symbolic, cross, weak;
+ unsigned interposed; const char *first_interposed;   /* references bound to an earlier module's definition (symbol_bind.h) */
 } Module;
 extern pthread_key_t runtime_keys[8];
 _Noreturn void runtime_fail(const char *message);
@@ -80,6 +81,19 @@ void *runtime_fs_override(const char *name);
 void runtime_fs_probe(void);
 
 void *runtime_observer(const char *name);
+/* ro_host.c (GAME_LOADS_NRO): the NRO modules the game loads through nn::ro, and loader.c's binding of imports they define */
+void *runtime_ro_override(const char *name);
+void *runtime_ro_symbol(const char *name);
+int runtime_ro_code_pc(uint64_t pc);
+int runtime_ro_module_offset(uint64_t pc,const char **name,uint64_t *off);
+uint64_t runtime_ro_permission(uint64_t address,uint64_t size,unsigned permission);
+uint64_t runtime_ro_lock_permission(uint64_t address,uint64_t size,unsigned mask,unsigned attribute);
+int runtime_ro_query(uint64_t address,uint64_t *base,uint64_t *size,unsigned *state,unsigned *permission,unsigned *attribute);
+extern const char *runtime_rewritten_dir;   /* loader.c: the rewritten-module folder (argv[1]) */
+void *runtime_lazy_defer(uint64_t slot,const char *name);
+void runtime_lazy_track(uint64_t slot,const char *name);
+void runtime_lazy_forget(uint64_t lo,uint64_t hi);
+unsigned runtime_lazy_unbind(uint64_t lo,uint64_t hi);
 
 void runtime_startup_checkpoint(uintptr_t caller);
 
@@ -96,6 +110,7 @@ extern __thread sigjmp_buf *runtime_fault_guard;
 void dm_guest_write_prepare(void *addr,size_t n);
 
 void runtime_trace_guest(uint64_t fp,uint64_t lr);
+void runtime_scan_guest_stack(uint64_t fp);   /* loader.c: return addresses on the guest stack, after a Break */
 
 void runtime_front_run(void(*callback)(void));
 void runtime_boot_progress(const char *stage,uint64_t done,uint64_t total);
@@ -123,6 +138,8 @@ enum { OUTPUT_MODE_LAST = OUTPUT_MODE_4K_TO_5K_METALFX };
 int runtime_output_modes(void);
 int runtime_output_mode(void);
 int runtime_output_mode_set(int mode);                  /* returns 0 where that mode is not offered */
+int runtime_output_canvas_set(unsigned w,unsigned h);    /* 自适应窗口分辨率: the canvas at w x h, MetalFX off; 0 where it cannot */
+int runtime_output_canvas_max(unsigned *w,unsigned *h);  /* the largest canvas runtime_output_canvas_set takes now; 0 where none */
 int runtime_output_native(int mode, unsigned *w, unsigned *h);   /* the canvas of OUTPUT_MODE_NATIVE / _NATIVE_METALFX / _NATIVE_4K; 0 when not offered */
 uint64_t runtime_output_size_current(void);              /* configured canvas: width in low 32 bits, height in high 32 bits */
 int runtime_output_size_set(unsigned w,unsigned h);       /* NS2: queue the native game-thread display rebuild */
@@ -133,8 +150,9 @@ void runtime_audio_hold(int on);   /* audio_mixer.c: silent output while the fir
 void runtime_game_slot_acquire(const char *mode);   /* runtime/game_slot.c: one game at a time */
 void *runtime_front_override(const char *name);
 int runtime_front_focus(void);
-void runtime_front_hdr_toggle(void);   /* Mac key 8: checked TOTK 1.4.3 HDR / EDR only */
+void runtime_front_hdr_toggle(void);   /* Mac key 8: HDR / EDR, TOTK 1.4.3 and BotW 1.9.0 only */
 void runtime_settings_page(int page);   /* tests (input file "settings <page>"): the panel opened on a page, -1 closed (frontend.m; nothing on the phone) */
+void runtime_settings_press(int n);   /* tests (input file "settings press <n>"): the open page's controller target n pressed (frontend.m; nothing on the phone) */
 void runtime_settings_toggle(void);   /* key 1 (runtime/input.c): the settings panel opens or closes (frontend.m; nothing on the phone) */
 void fps_overlay_set_hud_mode(int mode);   /* gfx/nvn/fps_overlay.h HUD_MODE_*: the panel's overlay choice */
 int fps_overlay_hud_mode(void);

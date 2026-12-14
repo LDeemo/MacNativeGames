@@ -77,20 +77,48 @@ APPS = {'totk': ('Tears of the Kingdom', 'org.macnativegames.totk', 'TOTK'), 'bo
 # dumpers write it; no keys): the title ID in its main.npdm picks the game. Per game: the work folder name of its version
 # (runtime/game_version.h TOTK_GAME_DIR), its repository folder (expected values, shared shader list) and the defines
 # its launcher is compiled with. The app's executable is the player's data folder name (game_version.h GAME_FOLDER).
+# own_translator: the game's shaders are translated by its own translator, prebuilt/macos-arm64/totk_xlate in its repository
+# folder (game_translator; built by games/totk/tools/totk_xlate/publish_native.sh with that folder's totk_xlate.patches),
+# not by games/totk's, so a fix only its shaders need makes no other game's players translate theirs again (2026-12-11).
 POKOPIA = REPO / 'games/pokopia'
 NS2 = {'0400A3A01EE4C000': dict(version='pkp', folder=POKOPIA, update='655360', expected='expected-v2.0.1.json',
                                 depth_mode='zero', defines=['-DGAME_POKOPIA=1', '-DGAME_NS2=1']),
        '040074A01BF12000': dict(version='dkb', folder=REPO / 'games/dkb', update='458752', expected='expected-v458752.json',
-                                depth_mode='minus-w', defines=['-DGAME_DKB=1', '-DGAME_NS2=1'])}
+                                depth_mode='minus-w', defines=['-DGAME_DKB=1', '-DGAME_NS2=1'], own_translator=True),
+       # Tears of the Kingdom, Nintendo Switch 2 Edition 1.4.3: its .nup has one program package (0400F2C0115B6001, version
+       # 0) whose RomFS already holds the upgrade pack's files (add-on 0100F2C0115B7001, every file the same), so no add-on
+       # is imported. The key is the application (program ID & ~0xFFF), as tools/nup_title.py reads a .nup.
+       # Its depth mode is the one its device setup sets: the game log's "[nvn] 深度模式 近=-w（GL）" (two boots, 2026-12-10).
+       '0400F2C0115B6000': dict(version='tk2', folder=REPO / 'games/totk2', update='0', expected='expected-v1.4.3.json',
+                                depth_mode='minus-w', defines=['-DGAME_TOTK2=1', '-DGAME_NS2=1'], own_translator=True)}
 for _g in NS2.values():
     VERSIONS[_g['version']] = json.loads((_g['folder'] / 'assets' / _g['expected']).read_text())
+# The heap overlays of a Switch 2 game's larger canvases (scripts/make_output_res_overlay.py --version <v> <size>):
+# Bananza's 2K and 4K; the NS2 Edition's 4K only, its own heaps hold 2560x1440 (games/totk/runtime/tk2_canvas.h).
+NS2_OUTPUT_OVERLAYS = {'dkb': ('2560x1440', '3840x2160'), 'tk2': ('3840x2160',)}
 APPS['pkp'] = ('Pokémon Pokopia', 'org.macnativegames.pokopia', 'Pokopia')
 APPS['dkb'] = ('Donkey Kong Bananza', 'org.macnativegames.bananza', 'Bananza')
+APPS['tk2'] = ('Tears of the Kingdom NS2', 'org.macnativegames.totk2', 'TOTK2')   # its own app and data: never the Switch 1 app's
 
 
 def ns2_game(version):
     """The Switch 2 game of a version folder name, or None."""
     return next((g for g in NS2.values() if g['version'] == version), None)
+
+
+def game_translator(tree, version=None):
+    """The shader translator that translates a version's shaders: a Switch 2 game with its own (NS2 own_translator) has it
+    in its repository folder, every other game uses games/totk's. tree: a work folder's games/totk copy (prepare_work puts
+    the Switch 2 folders next to it) or GAME for the repository's own."""
+    g = ns2_game(version) if version else None
+    folder = tree.parent / g['folder'].name if g and g.get('own_translator') else tree
+    return folder / 'prebuilt/macos-arm64/totk_xlate'
+
+
+def game_translator_code(version):
+    """The code SHA-256 of the repository's translator for a version's shaders, as a Switch 2 seed records the translator
+    it was made with (prepare_ns2_seed.py translator_code_sha256; tools/translator_code.py: any signature the same)."""
+    return translator_code.code_sha256(game_translator(GAME, version))
 HACTOOL = ('https://github.com/SciresM/hactool.git', '1d64a83450e025622f3468c28fc4164dad2c5ef6')
 APP_NAME = 'Tears of the Kingdom'
 IOS_APP_NAME = 'TOTK'   # the iPhone / iPad home screen name: "Tears of the Kingdom" was cut to "Tears of the…" (user 2026-10-22)
@@ -373,6 +401,7 @@ def developer_tools(args):
 sys.path.insert(0, str(REPO))
 import tools.deps as deps  # noqa: E402
 import tools.prebuilt as prebuilt  # noqa: E402   the release's programs of this source: no compiler needed for them
+import tools.translator_code as translator_code  # noqa: E402   a translator is its code: another signature is the same one
 
 
 def codec_libraries(target='macos'):
@@ -593,7 +622,7 @@ def app_game_data(app, version):
     return Path(app) / f'Contents/Helpers/GameData-{version}.bundle' if app else None
 
 
-def adopt_game_data(tree, app, version, folder, logs, *, index=None):
+def adopt_game_data(tree, app, version, folder, logs, *, index=None, expected_romfs=None):
     """The verified RomFS image of version taken from the app this build replaces (-o), instead of extracting it from the
     game file again: the app carries it in Contents/Helpers/GameData-<version>.bundle. Taken only when its size and SHA-256
     are the verified ones (expected-<version>.json), so folder ends with the image an extraction makes; it is indexed by
@@ -605,7 +634,7 @@ def adopt_game_data(tree, app, version, folder, logs, *, index=None):
     by import_dump.py from the dump folder's listing."""
     bundle = app_game_data(app, version)
     image = bundle / 'Contents/Resources/romfs.bin' if bundle else None
-    want = VERSIONS[version]['romfs']
+    want = expected_romfs or VERSIONS[version]['romfs']
     try:
         if image is None or not image.is_file() or image.stat().st_size != want['size']:
             return False
@@ -1224,7 +1253,7 @@ def native_5k_default(memory=None):
 
 def native_5k_enabled(platform, version, requested=None, native_4k=None):
     """The build's capability, not its selected resolution. Explicit choices take priority over memory."""
-    if platform != 'macos' or version not in ('v143', 'botw160', 'botw190'):
+    if platform != 'macos' or version not in ('v143', 'botw160', 'botw190', 'tk2'):   # tk2: the NS2 Edition (main_ns2)
         return False
     if requested is not None:
         return requested
@@ -1350,13 +1379,15 @@ def build_device_translator(tree, logs):
         clone(lib, out / lib.name)
 
 
-def check_translator(tree):
-    """The shader translation service: a native program in this repository (no .NET needed to build or to play)."""
-    translator = tree / 'prebuilt/macos-arm64/totk_xlate'
+def check_translator(tree, version=None):
+    """The shader translation service of a version (game_translator): a native program in this repository (no .NET
+    needed to build or to play)."""
+    translator = game_translator(tree, version)
     want = (translator.parent / 'totk_xlate.sha256').read_text().split()[0]
     if not translator.is_file() or sha256(translator) != want:
         raise BuildError(f'{translator}: not the shader translator this repository ships (its SHA-256 differs from '
-                         f'totk_xlate.sha256); check it out again, or rebuild it with games/totk/tools/totk_xlate/publish_native.sh')
+                         f'totk_xlate.sha256); check it out again, or rebuild it with games/totk/tools/totk_xlate/publish_native.sh '
+                         f'(with its folder, whose totk_xlate.patches names its patches)')
     return translator
 
 
@@ -1467,6 +1498,32 @@ NO_METAL_COMPILER = ('no Metal shader compiler was found: it comes with an Xcode
 REFUSED_LIBS = 'refused.json'   # build/shader-libs/: the digests the compiler of compiler.txt did not compile
 
 
+def shader_lib_options(identity):
+    """The compile options a compiler.txt names (its words that start with '-'): what the libraries' code depends on."""
+    return [word for word in identity.split() if word.startswith('-')]
+
+
+def shader_libs_restart(stamp, options):
+    """Why the libraries beside compiler.txt `stamp` must all be compiled again, or None. Only other compile options
+    (`options`: what this run compiles with) change what a library's code does. Another Metal compiler does not: each
+    library is named by its source's SHA-256, compiled once and kept, as the translator that wrote that source is never
+    upgraded day to day (user 2026-12-13: "ns1游戏的翻译器不允许升级 为什么要重新编译着色器？？？"). Until then a new compiler
+    compiled all of them again, which changes only their bytes, and new bytes make every pipeline archive entry made with
+    the old ones miss: Breath of the Wild 1.9's update that day added one shader and compiled all 15,500 (5.5 min) because
+    the Mac's compiler had gone from 32023.883 to 32023.922.4; the app's archive was made again (93 s) and the player's
+    own missed at the next start. Libraries of an older compiler work on a newer macOS: a second Tears of the Kingdom copy
+    made its pipelines from 28,058 libraries of 32023.864 on macOS 27.2.1 that day.
+    compiler.txt names the compiler of the last run (refused.json is its), not of every library. To compile them all
+    again with the Mac's compiler on purpose, remove the folder."""
+    try:
+        was = shader_lib_options(Path(stamp).read_text())
+    except OSError:
+        return None
+    if was != list(options):
+        return f'the compile options changed ({" ".join(was) or "none"} -> {" ".join(options) or "none"})'
+    return None
+
+
 def refused_shader_libs(tree, compiler):
     """The startup shaders (by their source's SHA-256) the Metal compiler `compiler` (metal_compiler()'s second item)
     refused in the work folder's last step_shader_libs; empty when another compiler made those libraries or none did."""
@@ -1479,40 +1536,50 @@ def refused_shader_libs(tree, compiler):
         return frozenset()
 
 
-def step_shader_libs(tree, logs, *, version='v0', required=False):
+def step_shader_libs(tree, logs, *, version='v0', required=False, seed=None, patched_variants=True, stage='3/4 shaders'):
     """Compile the startup shaders ahead of time. Metal's own cache of shaders compiled at launch does not follow the
     app to a folder whose path has another length (step_warm_metal); these files go inside the app. Each is named by the
     SHA-256 of its source, so the game loads only an exact match, and a rebuild reuses every shader that did not change.
     required: no compiler is an error (update_runtime.py --seed / --shader-libs), not a skip. A new seed without its
     libraries leaves the game compiling its shaders from source at every cold start: an app updated that way had
-    libraries for 1,890 of the 17,884 shaders its warm-up loads (2026-11-18)."""
-    sources = sorted((tree/f'build/shader-seed/{version}').glob('*.metal'))
+    libraries for 1,890 of the 17,884 shaders its warm-up loads (2026-11-18).
+    Another game's packaging takes the same step (not a copy) for its own seed: seed, its folder; patched_variants=False,
+    none of Tears of the Kingdom's / Breath of the Wild's patched variants; stage, the progress lines' stage of its own
+    build (tools/builder/progress.py reads 'i/N word:' lines as stages; Animal Crossing, 2026-12-12)."""
+    seed = Path(seed) if seed else tree/f'build/shader-seed/{version}'
+    sources = sorted(seed.glob('*.metal'))
     found = metal_compiler()
     if not found:
         if required:
             raise BuildError(f'{NO_METAL_COMPILER}; the app was not changed')
-        say('3/4 shaders: WARNING: no Metal toolchain (xcodebuild -downloadComponent MetalToolchain), so the startup shaders '
+        say(f'{stage}: WARNING: no Metal toolchain (xcodebuild -downloadComponent MetalToolchain), so the startup shaders '
             "go into Metal's cache for the app's location at the end of the build instead; moving the app makes them cold again")
         return
     metal, compiler, metal_env = found
     libs = tree/'build/shader-libs'
     stamp = libs/'compiler.txt'
     identity = ' '.join([compiler, *METAL_FLAGS])
-    if stamp.is_file() and stamp.read_text() != identity:
+    restart = shader_libs_restart(stamp, METAL_FLAGS)
+    if restart:
+        say(f'{stage}: compiling every startup shader again: {restart}')
         shutil.rmtree(libs)
+    elif stamp.is_file() and stamp.read_text() != identity:
+        say(f'{stage}: the Mac has another Metal compiler ({compiler}); the libraries already compiled are kept and only '
+            'shaders without one are compiled (shader_libs_restart)')
     libs.mkdir(parents=True, exist_ok=True)
     stamp.write_text(identity)
     todo = {}
-    known = seed_digests(tree/f'build/shader-seed/{version}')   # the digests the seed's preparation checked
+    known = seed_digests(seed)   # the digests the seed's preparation checked
     for src in sources:
         digest = seed_sha256(src.parent, src.name, known)
         if not (libs/f'{digest}.metallib').is_file():
             todo.setdefault(digest, src)
-    variants = [] if ns2_game(version) else variant_sources('botw' if version.startswith('botw') else 'totk')   # patched variants: TOTK / BotW only
+    variants = [] if ns2_game(version) or not patched_variants else variant_sources('botw' if version.startswith('botw') else 'totk')   # patched variants: TOTK / BotW only
     for src in variants:
         if not (libs/f'{src.stem}.metallib').is_file():
             todo.setdefault(src.stem, src)
-    say(f'3/4 shaders: compiling {len(todo)} of {len(sources)} startup shaders and {len(variants)} patched variants ahead of time')
+    patched = f' and {len(variants)} patched variants' if patched_variants else ''
+    say(f'{stage}: compiling {len(todo)} of {len(sources)} startup shaders{patched} ahead of time')
 
     def compile_one(item):
         digest, src = item
@@ -1532,7 +1599,8 @@ def step_shader_libs(tree, logs, *, version='v0', required=False):
     log = logs/'shader-libs.log'
     log.parent.mkdir(parents=True, exist_ok=True)
     log.write_text('\n'.join(failed))
-    (libs/f'variants-{version}.json').write_text(json.dumps([p.stem for p in variants if (libs/f'{p.stem}.metallib').is_file()]))
+    if patched_variants:
+        (libs/f'variants-{version}.json').write_text(json.dumps([p.stem for p in variants if (libs/f'{p.stem}.metallib').is_file()]))
     if failed:   # the game compiles these from source at launch, as before
         say(f'   {len(failed)} shaders did not compile ahead of time; they are compiled at launch ({log})')
 
@@ -1556,7 +1624,8 @@ def build_warm_tool(tree, logs, env):
 
 # games/totk/Makefile's SHADER_LIST ?= of each version (the list its pso_manifest.tsv / pso_title.tsv come from)
 SHADER_LISTS = {'botw160': '../botw/assets/shader_list.tsv', 'botw190': '../botw/assets/shader_list.tsv',
-                'dkb': '../dkb/assets/shader_list.tsv', 'pkp': '../pokopia/assets/shader_list.tsv'}
+                'dkb': '../dkb/assets/shader_list.tsv', 'pkp': '../pokopia/assets/shader_list.tsv',
+                'tk2': '../totk2/assets/shader_list.tsv'}
 
 
 def make_game_data(tree, version, logs, env):
@@ -1759,7 +1828,8 @@ GAME_DATA = ('runtime-tables.bin', 'romfs-config.txt', 'shared-fonts.txt', 'rewr
 
 def game_data_files(version):
     return GAME_DATA + (('aoc-config.txt',) if version.startswith('botw') else ()) + \
-        (('process.txt',) if ns2_game(version) else ())   # GAME_NS2 reads the NPDM's system resource size (runtime/services.c)
+        (('process.txt',) if ns2_game(version) else ()) + \
+        (('nro.txt',) if VERSIONS[version].get('nro') else ())   # the NRO rewrites runtime/ro_host.c checks (prepare_runtime.py)
 
 
 def game_data_optional(version):
@@ -1810,7 +1880,7 @@ def romfs_runtime_index(tree, version, logs):
 def prepare_prompt_assets(tree, app, version, logs, *, prompt_app=None):
     """Bind the live HUD masks to this player's verified game image, without packaging pixels."""
     res = app / 'Contents/Resources/totk'
-    if version == 'v143':
+    if version in ('v143', 'tk2'):   # the NS2 Edition's eight HUD masks are 1.4.3's (runtime/tk2_patches.h)
         # A fresh app has not received its GameData bundle yet. Runtime updates
         # can instead read the installed app when no extraction cache is kept.
         # The work folder's image is read only with its runtime index (#2303).
@@ -1834,7 +1904,7 @@ def place_runtime(tree, app, version, logs, *, game='totk', lists=True, prompt_a
             clone(notice, res / f'licenses/{name}.txt')
     clone(tree / ('build/totk-native' if version == 'v0' else f'build/totk-native-{version}'), res / 'build/totk-native')
     clone(tree / 'build/spirv-cross/spirv-cross', res / 'build/spirv-cross/spirv-cross')
-    clone(tree / 'prebuilt/macos-arm64/totk_xlate', res / 'build/shader-service/totk_xlate')   # where totk_shader_rt.m looks for it
+    clone(game_translator(tree, version), res / 'build/shader-service/totk_xlate')   # where totk_shader_rt.m looks for it
     prepare_prompt_assets(tree, app, version, logs, prompt_app=prompt_app)
     if lists:
         resolve_lists(tree, res, game, logs, shared=shared)
@@ -1946,13 +2016,7 @@ def keep_game_data(new, old, *, verify=app_seal_valid, _moves=None):
                    for rel in ('Contents/_CodeSignature/CodeResources', 'Contents/Info.plist')):
             continue
         if bundle.name.startswith('GameData-'):
-            if bundle.name in ('GameData-ss.bundle', 'GameData-worldend.bundle'):
-                # SS and Worldend store verified directory trees, whose complete file hashes are
-                # sealed in files.json (ss_bundle.signed_bundle), rather than romfs.bin.
-                manifest = 'Contents/Resources/files.json'
-                if not (before/manifest).is_file() or (before/manifest).read_bytes() != (bundle/manifest).read_bytes():
-                    continue
-            elif not (before / image).is_file() or (before / image).stat().st_size != (bundle / image).stat().st_size:
+            if not (before / image).is_file() or (before / image).stat().st_size != (bundle / image).stat().st_size:
                 continue
         fresh = new.with_name(f'{new.name}.{bundle.name}.fresh')   # outside the app: anything extra in it fails the seal
         if fresh.exists():
@@ -2420,7 +2484,7 @@ def recorded_work_folder(app, name, volumes=Path('/Volumes'), mounted=os.path.is
         if Path(recorded).parent.is_dir():
             return Path(recorded), 'recorded by the app; it was deleted, so it is made again there'
         # The folder it was in is gone too. On a disk that is connected that is only a larger deletion, and the folder is
-        # made again where it was (2026-11-25: /Volumes/mac-win/app/build/oot, deleted with build/ while the disk stayed
+        # made again where it was (2026-11-25: <drive>/app/build/oot, deleted with build/ while the disk stayed
         # connected, was taken for a disk that is not connected and the Launcher could not update the game). Only a
         # path on a volume that is not mounted is the error: making it would put a folder on the system disk under the
         # volume's name.
@@ -2498,11 +2562,60 @@ def write_main_build_id(nso, target):
     target.write_text(build_id.hex().upper() + '\n')
 
 
+def carried_rewritten_words(version):
+    """The record of this version's rewrite of main the repository carries (the word offsets and the rewritten image's
+    SHA-256, no game code): every player's rewrite is the same image (rewritten_sha256), so an app whose work folder no
+    longer has the retail main still gets its record (user 2026-12-06: "如果用户删除了 原版main 也没事"). Made with
+    games/totk/scripts/rewritten_words.py from the verified retail and rewritten mains; tests/test_rewritten_words.py
+    checks each against expected-*.json, so a rewriter that changes the image asks for them again."""
+    ns2 = next((g['folder'] for g in NS2.values() if g['version'] == version), None)   # the NS2 Edition: games/totk2
+    return (ns2 or (BOTW if version.startswith('botw') else GAME)) / f'assets/rewritten-words/{version}.bin'
+
+
+def write_rewritten_words(retail, res, version, game, python, logs):
+    """The cheats' record of the words of main the app changed (scripts/rewritten_words.py, read by runtime/cheats.c: a
+    cheat writes main's code only over retail words). Tears of the Kingdom and Breath of the Wild, the games with the 金手指
+    page. retail: the verified retail main of the work folder, compared with the app's own rewritten image; without it
+    (a work folder made again from the app), the carried record of the same image (carried_rewritten_words).
+    python: the work folder's environment (prepare_work: requirements.txt), which reads the retail main's LZ4-compressed
+    segments; this process may be MNG Launcher's own Python, standard library only: reading it here stopped every update
+    and build of both games on Launcher 1.2.2 and 1.2.3 (#2516, tests/test_rewritten_words.py WithTheLaunchersPython)."""
+    if game not in ('totk', 'botw', 'tk2'):   # tk2: the NS2 Edition's own cheats (make_mng_cheats.py BUILDS['tk2'])
+        return
+    import rewritten_words
+    patched = res / f'rewritten/{version}/main.patched.bin'
+    out = res / f'extracted/{version}/exefs/main.rewritten-words'
+    if not patched.is_file():
+        say(f'   no {patched}: no cheat record, so cheats will not change main\'s code')
+        return
+    if retail.is_file():
+        run([python, GAME / 'scripts/rewritten_words.py', retail, patched, out], logs / 'rewritten-words.log')
+        count = len(rewritten_words.decode(out.read_bytes())[1])
+        say(f'   cheats: {count} words of main are the app\'s own (main.rewritten-words)')
+        return
+    carried = carried_rewritten_words(version)
+    record = carried.read_bytes() if carried.is_file() else b''
+    digest, words = rewritten_words.decode(record) if record else (None, [])
+    if digest != sha256(patched):
+        say(f'   no {retail}, and the app\'s main is not the rewrite {carried.name} records (an ExeFS mod?): no cheat record, '
+            'so cheats will not change main\'s code (a full update with the game file makes it)')
+        return
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out.with_name(out.name + '.tmp')
+    tmp.write_bytes(record)
+    tmp.replace(out)
+    say(f'   cheats: {len(words)} words of main are the app\'s own (main.rewritten-words, the record this repository carries '
+        f'for {version}: no retail main needed)')
+
+
 def app_modules(version):
     """The rewritten modules an app of this version carries: the ones its verified values name (rewritten_sha256), which the
     rewrite made and checked. Not a fixed main / sdk / subsdk0: Bananza has no subsdk0 (2026-11-12: its first app build
-    stopped copying rewritten/dkb/subsdk0.patched.bin)."""
-    return [f'rewritten/{version}/{name}' for name in sorted(VERSIONS[version]['rewritten_sha256'])]
+    stopped copying rewritten/dkb/subsdk0.patched.bin). With them the NRO modules the game loads through nn::ro, as
+    scripts/prepare_nro.py rewrote and checked them (rewritten/<version>/nro; runtime/ro_host.c maps them)."""
+    nro = VERSIONS[version].get('nro', {}).get('modules', {})
+    return [f'rewritten/{version}/{name}' for name in sorted(VERSIONS[version]['rewritten_sha256'])] + \
+        [f'rewritten/{version}/nro/{digest}.{suffix}' for digest in sorted(nro) for suffix in sorted(nro[digest]['rewritten_sha256'])]
 
 
 def step_app(tree, out, logs, *, version="v0", game='totk', game_data='app', game_data_folder=None, native_4k=False, native_5k=None):
@@ -2520,6 +2633,7 @@ def step_app(tree, out, logs, *, version="v0", game='totk', game_data='app', gam
     for rel in files:
         clone(tree / rel, res / rel)
     write_main_build_id(tree / f'extracted/{version}/exefs/main', res / f'extracted/{version}/exefs/main.build-id')
+    write_rewritten_words(tree / f'extracted/{version}/exefs/main', res, version, game, tree / '.venv/bin/python', logs)
     for rel in (f'extracted/{version}/romfs-patches', f'extracted/{version}/romfs-patches-out', 'extracted/firmware/shared-fonts'):
         if (tree / rel).is_dir():   # Breath of the Wild has no RomFS overlays
             copy_tree(tree / rel, res / rel)
@@ -2809,6 +2923,14 @@ def ns2_dump_exefs(dump, update=None):
     return (found[-1] if found else dump / 'base') / 'exefs'
 
 
+def ns2_holds_update(source, update):
+    """Whether a Switch 2 source holds the update this repository builds of its game (NS2[title]['update']): a dump folder
+    its updates/<update>/exefs, which main_ns2 refuses one without; a .nup is only taken when it is that version
+    (check_nup, tools/builder_jobs/classify.py _nup). The Launcher asks it too, to tell files of an installed app's
+    version (tools/builder_jobs/build_job.py same_version)."""
+    return source.is_file() or (source / 'updates' / update / 'exefs').is_dir()
+
+
 def ns2_source_title(source):
     """The application a Switch 2 source holds: a .nup's package table, a dump folder's NPDM; None when it has neither."""
     if source.is_file():
@@ -2872,9 +2994,11 @@ def ns2_import_addon(py, tree, source, source_args, index, pin, aoc, staging, lo
         shutil.rmtree(staging, ignore_errors=True)
 
 
-def step_code_ns2(tree, dump, g, env, logs, app=None):
+def step_code_ns2(tree, dump, g, env, logs, app=None, mod=None):
     """The dump's ExeFS and RomFS into the work folder (import_dump.py), checked against the verified values, and the code
-    rewritten for Apple silicon as for Tears of the Kingdom, the result checked against the verified rewrite."""
+    rewritten for Apple silicon as for Tears of the Kingdom, the result checked against the verified rewrite. With mod
+    (Tears of the Kingdom NS2 only), its main-module code patches are merged first, as 1.4.3's (merge_mod_exefs): the
+    rewrite of the merged main is then bound by its hash instead."""
     v = g['version']; expected = VERSIONS[v]
     py = tree / '.venv/bin/python'
     exefs, romfs = tree / f'extracted/{v}/exefs', tree / f'extracted/{v}/romfs'
@@ -2900,23 +3024,49 @@ def step_code_ns2(tree, dump, g, env, logs, app=None):
         check(f'ExeFS {n}', sha256(exefs / n), h)
     index = json.loads((romfs / 'index.json').read_text())
     check('RomFS', index.get('romfs_sha256'), expected['romfs']['sha256'])
+    merged, merged_path = merge_mod_exefs(tree, mod, v, logs) if mod else (None, None)
     if not (tree / f'extracted/{v}/elf/main-inventory.json').exists():
         run([py, 'scripts/prepare_modules.py', exefs, '--output', tree / f'extracted/{v}/elf'], logs / f'prepare_modules-{v}.log', cwd=tree)
     out = tree / f'rewritten/{v}'
     out.mkdir(parents=True, exist_ok=True)
     names = sorted(n.removesuffix('.patched.bin') for n in expected['rewritten_sha256'])
     for name in names:
-        image, target = out / f'{name}.patched.bin', expected['rewritten_sha256'][f'{name}.patched.bin']
-        if image.exists() and sha256(image) == target:
+        modded = merged is not None and name == 'main'
+        source = tree / f'extracted/{v}/mod-exefs/main' if modded else exefs / name
+        image = out / f'{name}.patched.bin'
+        target = merged['rewritten_main_sha256'] if modded else expected['rewritten_sha256'][f'{name}.patched.bin']
+        if image.exists() and target and sha256(image) == target:
             continue
         say(f'1/4 code: rewriting {name} for Apple silicon' + (' (the big one: about a minute)' if name == 'main' else ''))
-        run([py, 'third_party/d2r/patch_nso.py', exefs / name, out, name], logs / f'rewrite_{v}_{name}.log', cwd=tree,
+        run([py, 'third_party/d2r/patch_nso.py', source, out, name], logs / f'rewrite_{v}_{name}.log', cwd=tree,
             env=dict(env, DM_RULESET='native', DM_PRIVATE_GATES='0'))
-        check(f'rewritten {name}', sha256(image), target)
+        if modded:   # not the verified retail rewrite any more: the mod's edits are bound by the module's hash
+            merged['rewritten_main_sha256'] = sha256(image)
+            merged_path.write_text(json.dumps(merged, indent=2) + '\n')
+        else:
+            check(f'rewritten {name}', sha256(image), target)
+    nro = expected.get('nro', {}).get('modules', {})
+    if nro:   # the modules main loads through nn::ro (Tears of the Kingdom NS2: its online services library)
+        run([py, 'scripts/prepare_nro.py', '--version', v, '--expected', g['folder'] / 'assets' / g['expected']],
+            logs / f'prepare_nro-{v}.log', cwd=tree, env=env)
     digests = {f'{n}.patched.bin': sha256(out / f'{n}.patched.bin') for n in names}
-    report = dict(format=1, status='pass', rom_version=v, scope=f'hash match with verified {expected["display_version"]} rewrite',
+    scope = f'hash match with verified {expected["display_version"]} rewrite'
+    if merged:
+        scope = (f'verified {expected["display_version"]} rewrite, with the main-module patches of {merged["folder"]} '
+                 f'merged before it ({merged["patched_main_sha256"][:16]}...); the mod\u2019s bytes are bound by hash')
+    report = dict(format=1, status='pass', rom_version=v, scope=scope,
                   module_file_sha256={**{f'extracted/{v}/exefs/{n}': expected['exefs_sha256'][n] for n in names},
-                                      **{f'rewritten/{v}/{n}': digests[n] for n in digests}})
+                                      **{f'rewritten/{v}/{n}': digests[n] for n in digests},
+                                      **{f'rewritten/{v}/nro/{d}.{s}': sha256(out / f'nro/{d}.{s}')
+                                         for d in sorted(nro) for s in sorted(nro[d]['rewritten_sha256'])}},
+                  **({'mod_exefs': {key: merged[key] for key in
+                                    ('folder', 'folder_sha256', 'build_id', 'patches', 'edit_bytes', 'reserved_sites',
+                                     'retail_main_sha256', 'patched_main_sha256', 'rewritten_main_sha256',
+                                     'rewriter_sha256', 'notes')}} if merged else {}))
+    for rel, h in report['module_file_sha256'].items():
+        if '/nro/' in rel:
+            d, s = rel.rsplit('/', 1)[1].split('.', 1)
+            check(f'rewritten NRO {d[:16]} {s}', h, nro[d]['rewritten_sha256'][s])
     path = tree / f'analysis/{v}-port/phase12-validation.json'
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(report, indent=2) + '\n')
@@ -2926,13 +3076,17 @@ def step_shaders_ns2(tree, g, logs):
     """The game's shader seed (scripts/prepare_ns2_seed.py: every shader it ships, translated by its own binary for the
     default bind state and for the bind states its shared list names). Needs the game binary, so it runs after make."""
     v = g['version']
+    if g['depth_mode'] not in ('minus-w', 'zero'):   # docs/ns2-port.md "Offline shader depth mode": never a guess
+        raise BuildError(f'{APPS[v][0]}: its NVN depth mode is not recorded yet (NS2 depth_mode): run build/totk-native-{v} '
+                         'once with TOTK_DEBUG_LOG=1 and read its "[nvn] 深度模式" line (none before the first frame: minus-w)')
     if not (tree / 'build/spirv-cross/spirv-cross').exists():
         say('3/4 shaders: building SPIRV-Cross with clang')
         build_spirv_cross(tree, logs)
-    check_translator(tree)
+    translator = check_translator(tree, v)
     say('3/4 shaders: finding and translating every shader of the game (a minute or two)')
     run([tree / '.venv/bin/python', 'scripts/prepare_ns2_seed.py', '--version', v, '--binary', f'build/totk-native-{v}',
-         '--depth-mode', g['depth_mode'], '--list', tree.parent / g['folder'].name / 'assets/shader_list.tsv', '--logs', logs], logs / f'prepare-ns2-seed-{v}.log', cwd=tree)
+         '--depth-mode', g['depth_mode'], '--list', tree.parent / g['folder'].name / 'assets/shader_list.tsv', '--logs', logs,
+         '--translator', translator], logs / f'prepare-ns2-seed-{v}.log', cwd=tree)
 
 
 def record_ns2_device_build(tree, out, g, args):
@@ -2943,7 +3097,7 @@ def record_ns2_device_build(tree, out, g, args):
     suffixes = {'.c', '.h', '.m', '.S', '.inc', '.py', '.cs', '.csproj', '.cpp', '.patch'}
     sources = [p for root in roots for p in (tree / root).rglob('*') if p.is_file() and p.suffix in suffixes]
     sources += [tree / 'Makefile', tree / 'ios/project.yml', tree / 'ios/project.generated.yml',
-                tree / 'prebuilt/ios-arm64/libtotk_xlate.a', tree / 'prebuilt/macos-arm64/totk_xlate']
+                tree / 'prebuilt/ios-arm64/libtotk_xlate.a', game_translator(tree, v)]
     if args.platform == 'macos':
         import plistlib
         app_info = plistlib.loads((out / 'Contents/Info.plist').read_bytes())
@@ -2975,10 +3129,13 @@ def record_ns2_device_build(tree, out, g, args):
                   build_app_sha256=sha256(Path(__file__)),
                   source_sha256={str(p.relative_to(tree)): sha256(p) for p in sorted(sources) if p.is_file()},
                   output_sha256={str(p): sha256(p) for p in sorted(set(outputs))})
-    icon_spec = g['folder'] / 'assets/app-icon.json'
-    if icon_spec.is_file():
-        record['app_icon'] = dict(source=json.loads(icon_spec.read_text()), source_spec_sha256=sha256(icon_spec),
-                                  icns_sha256=sha256(tree / 'build/AppIcon.icns'))
+    icon_spec, icon = g['folder'] / 'assets/app-icon-original.json', tree / 'build/AppIcon.icns'
+    if icon.is_file():
+        if icon_spec.is_file() and (tree / 'build/AppIcon.source.json').is_file():   # drawn on this Mac
+            record['app_icon'] = dict(original=json.loads(icon_spec.read_text()), source_spec_sha256=sha256(icon_spec),
+                                      icns_sha256=sha256(icon))
+        else:   # the game's own, out of the .nup's package table (icon TLV)
+            record['app_icon'] = dict(source='the .nup icon TLV', icns_sha256=sha256(icon))
     out.with_name(out.stem + '-build-record.json').write_text(json.dumps(record, indent=2) + '\n')
 
 
@@ -3013,16 +3170,23 @@ def main_ns2(args, dump):
     if args.platform == 'visionos':
         raise BuildError('Switch 2 games currently support macOS and iOS')
     device_app = args.platform == 'ios'
-    if args.update or args.dlc or args.mod:
-        raise BuildError('a Switch 2 dump folder holds its update itself: leave out --update, --dlc and --mod')
+    if args.update or args.dlc:
+        raise BuildError('a Switch 2 dump folder holds its update itself: leave out --update and --dlc')
     title = ns2_source_title(dump)
     if title == '0400486024DEC000':
-        return build_oot(args, dump)
+        return build_oot(args, dump)        # --mod: Ocarina of Time merges a mod's code patches (games/oot/build.py)
+    if args.mod and NS2.get(title or '', {}).get('version') != 'tk2':   # tk2: merged below, as 1.4.3's (merge_mod_exefs)
+        raise BuildError('--mod (code patches) is for Tears of the Kingdom and Ocarina of Time; leave it out for this game')
+    if args.install_mod_romfs:
+        raise BuildError('--install-mod-romfs is for Tears of the Kingdom 1.4.3: put a Switch 2 game\'s data mods on the '
+                         'Mods page of MNG Launcher')
+    if title == '04007EF01F8AE000':
+        return build_fefw(args, dump)
     g = NS2.get(title or '')
     if not g:
         raise BuildError(f'{dump}: not a supported Switch 2 dump (title {title or "unknown"}); supported: '
                          + ', '.join(f'{APPS[x["version"]][0]} ({t}, update {x["update"]})' for t, x in NS2.items()))
-    if dump.is_dir() and not (dump / 'updates' / g['update'] / 'exefs').is_dir():
+    if dump.is_dir() and not ns2_holds_update(dump, g['update']):
         raise BuildError(f'{dump}: needs updates/{g["update"]} ({VERSIONS[g["version"]]["display_version"]}); this dump has '
                          + ', '.join(p.name for p in sorted((dump / 'updates').glob('*'))) if (dump / 'updates').is_dir() else 'no updates/')
     v = g['version']; app_name, bundle_id, executable = APPS[v]
@@ -3038,17 +3202,47 @@ def main_ns2(args, dump):
     tree = prepare_work(work, py, logs)
     say(f'{app_name} {VERSIONS[v]["display_version"]} from {dump}; work folder {work} ({why})')
     ns2_shared_fonts(tree / 'extracted/firmware/shared-fonts', shared_fonts)
-    step_code_ns2(tree, dump, g, env, logs, app=out if out.suffix == '.app' else None)
+    mod = args.mod.expanduser().resolve() if args.mod else None
+    if mod and not mod.is_dir():
+        raise BuildError(f'--mod needs a mod folder (with exefs/ for code patches): {mod}')
+    step_code_ns2(tree, dump, g, env, logs, app=out if out.suffix == '.app' else None,
+                  mod=mod if mod and (mod / 'exefs').is_dir() else None)
     step_aoc_ns2(tree, dump, g, logs)
-    if v == 'dkb':
-        for size in ('2560x1440', '3840x2160'):
-            run([py, 'scripts/make_output_res_overlay.py', size, '--version', v],
-                logs / f'output_res_overlay-{v}-{size}.log', cwd=tree, env=env)
-    icon_spec = g['folder'] / 'assets/app-icon.json'
-    if icon_spec.is_file():
+    sizes = NS2_OUTPUT_OVERLAYS.get(v, ())
+    if v == 'tk2':   # native 5K as on 1.4.3 (tk2_canvas.h): with --native-5k, or by default on 32 GB-plus Macs
+        remove_large_output_overlays(tree, v)   # an earlier build's 5K overlay would still be read without the option
+        if native_5k_enabled(args.platform, v, args.native_5k):
+            sizes += ('5120x2880',)
+        say('native 5K: ' + ('on (a 5120x2880 canvas)' if '5120x2880' in sizes else 'off')
+            + (' (automatic with 32 GB or more; --native-5k / --no-native-5k decide)' if args.native_5k is None else ''))
+    elif args.native_5k:
+        raise BuildError(f'--native-5k is not available for {app_name}')
+    for size in sizes:
+        run([py, 'scripts/make_output_res_overlay.py', size, '--version', v],
+            logs / f'output_res_overlay-{v}-{size}.log', cwd=tree, env=env)
+    # A .nup carries its game's own icon in its package table's meta block (TLV ICON, a JPEG, the picture a card image's
+    # control NCA holds), so a Switch 2 game built from one takes that icon, as the Switch 1 app takes the control data's.
+    # A dump folder has no Control data: an original icon, the game's name on its colours, never Nintendo's image (user
+    # 2026-12-01: "开源部分 不要有侵权资源", "生成原创图标").
+    icon, receipt = tree / 'build/AppIcon.icns', tree / 'build/AppIcon.source.json'
+    from_nup = False
+    if dump.is_file() and dump.suffix.lower() == '.nup':
         # the work tree's Python: extract_app_icon imports extract_exefs, which needs cryptography (only in the venv)
-        run([tree / '.venv/bin/python', 'scripts/extract_app_icon.py', '--source-spec', icon_spec, '--output', 'build/AppIcon.icns'],
-            logs / 'app_icon.log', cwd=tree, env=env)
+        try:   # optional, as the drawn icon: an icon that cannot be read only costs the icon
+            run([py, 'scripts/extract_app_icon.py', str(dump), '--nup-lib', REPO / 'games/oot/third_party/nup',
+                 '--output', 'build/AppIcon.icns'], logs / 'app_icon.log', cwd=tree, env=env)
+            receipt.unlink(missing_ok=True)   # no longer the drawn one: its receipt would describe another icon
+            from_nup = True
+        except BuildError as e:
+            say(f'   no app icon in {dump.name}, the app gets an original one ({str(e).splitlines()[0]})')
+    if not from_nup and (not icon.is_file() or not receipt.is_file()):
+        icon_spec = g['folder'] / 'assets/app-icon-original.json'
+        if icon_spec.is_file():
+            try:   # optional, as above: an icon that cannot be drawn only costs the icon
+                run([py, 'scripts/extract_app_icon.py', '--original', icon_spec, '--output', 'build/AppIcon.icns'],
+                    logs / 'app_icon.log', cwd=tree, env=env)
+            except BuildError as e:
+                say(f'   no app icon, the app gets the default one ({str(e).splitlines()[0]})')
     say('2/4 data and 4/4 binary: building the game binary, its tables and the launcher')
     step_binary(tree, None, None, {**env, 'SHADER_LIST': f'../{g["folder"].name}/assets/shader_list.tsv'}, logs, version=v)
     step_shaders_ns2(tree, g, logs)
@@ -3427,7 +3621,7 @@ def parse_args(argv):
                          'reserves its swapchain and texture heaps for 4K (about 1.4 GiB more memory, whatever is shown). '
                          'On by default on a Mac with 16 GB of memory or more; --no-native-4k turns it off')
     ap.add_argument('--native-5k', action=argparse.BooleanOptionalAction, default=None,
-                    help='Mac, Tears of the Kingdom 1.4.3 and Breath of the Wild 1.6.0 / 1.9.0: include native 5120x2880 canvas, UI and scene, plus the 4K modes; '
+                    help='Mac, Tears of the Kingdom 1.4.3 (and its Nintendo Switch 2 Edition) and Breath of the Wild 1.6.0 / 1.9.0: include native 5120x2880 canvas, UI and scene, plus the 4K modes; '
                          'on by default with 32 GB of memory or more. --no-native-5k leaves it out. '
                          'Reserves the larger game heaps at every start, whatever resolution is selected')
     ap.add_argument('--vr', action='store_true',
@@ -3438,24 +3632,34 @@ def parse_args(argv):
     return ap.parse_args(argv)
 
 
-def build_oot(args, source):
-    # OOT carries its own runtime, GPU backend, rewriter and build inputs.
+def _build_standalone_ns2(args, source, version, executable, depth_mode):
     codec_libraries(args.platform)   # its Makefile links opus, libvpx and dav1d; an iOS build's build_deps.py runs cmake
     import importlib.util
-    spec = importlib.util.spec_from_file_location('oot_build', REPO / 'games/oot/build.py')
+    folder = REPO / f'games/{version}'
+    spec = importlib.util.spec_from_file_location(f'{version}_build', folder / 'build.py')
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     try:
         out, tree, expected, shader_chain = module.build(args, source)
     except ValueError as e:   # the port's checks say what stopped it; the player reads it on the ERROR line (#2070)
         raise BuildError(str(e)) from e
-    record_ns2_device_build(tree, out, dict(version='oot', expected=expected, folder=REPO / 'games/oot',
-                           executable='OcarinaOfTime', depth_mode='runtime-device-state',
+    record_ns2_device_build(tree, out, dict(version=version, expected=expected, folder=folder,
+                           executable=executable, depth_mode=depth_mode,
                            shader_chain=shader_chain), args)
 
 
+def build_oot(args, source):
+    # OOT carries its own runtime, GPU backend, rewriter and build inputs.
+    return _build_standalone_ns2(args, source, 'oot', 'OcarinaOfTime', 'runtime-device-state')
+
+
+def build_fefw(args, source):
+    # Fire Emblem: Fortune's Weave carries its own runtime, GPU backend, rewriter and build inputs.
+    return _build_standalone_ns2(args, source, 'fefw', 'FortunesWeave', 'zero')
+
+
 def check_nup(source):
-    """The game of a .nup, from its package table (#2333); only Ocarina of Time 2.0.0 and Bananza 3.2.0 are built from one."""
+    """The game of a .nup, from its package table (#2333); Ocarina of Time 2.0.0, Bananza 3.2.0 and Fortune's Weave 1.1.1 are built from one."""
     from tools import nup_title
     try:
         title, versions = nup_title.read(source)
@@ -3464,8 +3668,10 @@ def check_nup(source):
     if not nup_title.builds(title, versions):
         have = ', '.join(nup_title.version_name(v, title) for v in versions)
         raise BuildError(f'{source.name}: title {title} version {have}; only Ocarina of Time '
-                         f'{nup_title.version_name(nup_title.OOT_VERSION)} and Donkey Kong Bananza 3.2.0 '
-                         f'(v{nup_title.BANANZA_VERSION}) are built from a .nup')
+                         f'{nup_title.version_name(nup_title.OOT_VERSION)}, Donkey Kong Bananza 3.2.0 '
+                         f'(v{nup_title.BANANZA_VERSION}), Fire Emblem: Fortune\'s Weave 1.1.1 '
+                         f'(v{nup_title.FEFW_VERSION}) and Tears of the Kingdom, Nintendo Switch 2 Edition 1.4.3 '
+                         f'(v{nup_title.TOTK2_VERSION}) are built from a .nup')
     return title
 
 
@@ -3475,7 +3681,11 @@ def main(argv):
         from tools import nup_title
         source = args.game.expanduser().resolve()
         title = check_nup(source)
-        return build_oot(args, source) if title == nup_title.OOT_TITLE else main_ns2(args, source)
+        if title == nup_title.OOT_TITLE:
+            return build_oot(args, source)
+        if title == nup_title.FEFW_TITLE:
+            return build_fefw(args, source)
+        return main_ns2(args, source)
     if args.game.expanduser().is_dir():   # a Switch 2 dump folder
         return main_ns2(args, args.game.expanduser().resolve())
     if not args.keys:
