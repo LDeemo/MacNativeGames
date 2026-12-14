@@ -69,7 +69,7 @@ static inline int settings_read_number(const char *name, double lo, double hi, d
 /* The pages, in tab order. A page added here is counted in perPage (the panel height), given its tab, and its rows a
    SETTINGS_PAGE_* in the game's settings_rows. VR (zeldaVR) is last and only there while VR is on (settings_pages); a page
    the game does not have (its SETTINGS_HAS_*) has no tab (settings_page_present). */
-enum { SETTINGS_PAGE_DISPLAY, SETTINGS_PAGE_INPUT, SETTINGS_PAGE_USERS, SETTINGS_PAGE_EFFECTS, SETTINGS_PAGE_BINDINGS, SETTINGS_PAGE_CONTRIB, SETTINGS_PAGE_BOARD, SETTINGS_PAGE_SHOTS, SETTINGS_PAGE_OCARINA, SETTINGS_PAGE_VR, SETTINGS_PAGES };
+enum { SETTINGS_PAGE_DISPLAY, SETTINGS_PAGE_INPUT, SETTINGS_PAGE_USERS, SETTINGS_PAGE_EFFECTS, SETTINGS_PAGE_BINDINGS, SETTINGS_PAGE_CONTRIB, SETTINGS_PAGE_BOARD, SETTINGS_PAGE_SHOTS, SETTINGS_PAGE_OCARINA, SETTINGS_PAGE_VR, SETTINGS_PAGE_ASSISTS, SETTINGS_PAGE_ITEMS, SETTINGS_PAGES };
 static void settings_refresh_all(void);
 static void settings_rebuild(void);
 static void settings_pointer_used(void);
@@ -254,6 +254,12 @@ enum { SETTINGS_BIND_PANEL = 100 };
 #if SETTINGS_HAS_VR
 int vr_enabled(void);   /* zeldaVR/gfx/totk_vr.m: a headset link was asked for (TOTK_VR_CONTROL) */
 #endif
+#ifndef SETTINGS_HAS_ASSISTS
+#define SETTINGS_HAS_ASSISTS 0
+#endif
+#ifndef SETTINGS_HAS_ITEMS
+#define SETTINGS_HAS_ITEMS 0
+#endif
 static BOOL settings_page_present(NSInteger page) {
  switch(page){
   case SETTINGS_PAGE_USERS:return SETTINGS_HAS_USERS;
@@ -267,13 +273,24 @@ static BOOL settings_page_present(NSInteger page) {
 #else
   case SETTINGS_PAGE_VR:return NO;
 #endif
+  case SETTINGS_PAGE_ASSISTS:return SETTINGS_HAS_ASSISTS;
+  case SETTINGS_PAGE_ITEMS:return SETTINGS_HAS_ITEMS;
   default:return page>=0&&page<SETTINGS_PAGES;
  }
 }
-/* The number of tabs (L1 / R1 go round them), a page's tab and a tab's page. */
-static int settings_pages(void){int n=0;for(NSInteger p=0;p<SETTINGS_PAGES;p++)n+=settings_page_present(p);return n;}
-static NSInteger settings_page_tab(NSInteger page){NSInteger t=0;for(NSInteger p=0;p<page&&p<SETTINGS_PAGES;p++)t+=settings_page_present(p);return t;}
-static NSInteger settings_tab_page(NSInteger tab){for(NSInteger p=0;p<SETTINGS_PAGES;p++)if(settings_page_present(p)&&tab--==0)return p;return SETTINGS_PAGE_DISPLAY;}
+/* Tab order. Breath of the Wild keeps 辅助功能 first and 添加物品 second; every other game keeps the enum order. */
+static NSInteger settings_slot_page(NSInteger slot) {
+#if SETTINGS_HAS_ASSISTS
+ static const NSInteger order[]={SETTINGS_PAGE_ASSISTS,SETTINGS_PAGE_ITEMS,SETTINGS_PAGE_DISPLAY,SETTINGS_PAGE_INPUT,SETTINGS_PAGE_USERS,SETTINGS_PAGE_EFFECTS,SETTINGS_PAGE_BINDINGS,SETTINGS_PAGE_CONTRIB,SETTINGS_PAGE_BOARD,SETTINGS_PAGE_SHOTS,SETTINGS_PAGE_OCARINA,SETTINGS_PAGE_VR};
+ if(slot<0||slot>=(NSInteger)(sizeof order/sizeof *order))return SETTINGS_PAGES;
+ return order[slot];
+#else
+ return slot;
+#endif
+}
+static int settings_pages(void){int n=0;for(NSInteger s=0;s<SETTINGS_PAGES;s++){NSInteger p=settings_slot_page(s);if(p<SETTINGS_PAGES&&settings_page_present(p))n++;}return n;}
+static NSInteger settings_page_tab(NSInteger page){NSInteger t=0;for(NSInteger s=0;s<SETTINGS_PAGES;s++){NSInteger p=settings_slot_page(s);if(p>=SETTINGS_PAGES)break;if(!settings_page_present(p))continue;if(p==page)return t;t++;}return 0;}
+static NSInteger settings_tab_page(NSInteger tab){for(NSInteger s=0;s<SETTINGS_PAGES;s++){NSInteger p=settings_slot_page(s);if(p>=SETTINGS_PAGES)break;if(settings_page_present(p)&&tab--==0)return p;}return SETTINGS_HAS_ASSISTS?SETTINGS_PAGE_ASSISTS:SETTINGS_PAGE_DISPLAY;}
 #if SETTINGS_HAS_AA_ROWS
 static void settings_aa_rebuild(void);   /* the quality row follows the method without losing controller focus */
 #endif
@@ -565,7 +582,7 @@ static NSURL *settings_home_url(NSInteger page){
 /* Where the player dragged the panel (user 2026-10-25: it can be moved), as the fraction of the free room left and below
    it, so a new opening and a resized window keep the spot; -1 = centred. The page shown last opens again. */
 static NSPoint g_settings_at = {-1, -1};
-static NSInteger g_settings_page = SETTINGS_PAGE_DISPLAY;
+static NSInteger g_settings_page = SETTINGS_HAS_ASSISTS ? SETTINGS_PAGE_ASSISTS : SETTINGS_PAGE_DISPLAY;
 /* The key bindings page: the list instead of the drawings (the player's pick, or a window too small for them), and which
    drawing is shown (0 keyboard and mouse, 1 controller). */
 static BOOL g_settings_bindings_list;
@@ -637,9 +654,9 @@ enum { SETTINGS_W = 740, SETTINGS_NARROW_W = 600, SETTINGS_ROW_H = 34, SETTINGS_
  title.textColor=NSColor.whiteColor;title.frame=NSMakeRect(18,h-38,300,24);[self addSubview:title];
  NSButton *close=[NSButton buttonWithTitle:@"✕" target:self action:@selector(close:)];close.bordered=NO;close.refusesFirstResponder=YES;
  close.font=[NSFont systemFontOfSize:15 weight:NSFontWeightBold];close.contentTintColor=NSColor.whiteColor;close.frame=NSMakeRect(W-40,h-40,28,28);[self addSubview:close];
- NSArray<NSString *> *pageNames=@[settings_text("画面","Display"),settings_text("输入","Input"),settings_text("用户","User"),settings_text("画面效果","Effects"),settings_text("按键设置","Key bindings"),settings_text("着色器贡献","Shaders"),settings_text("性能排行榜","Performance"),settings_text("截图分享","Screenshots"),settings_text("陶笛","Ocarina"),@"VR"];   /* SETTINGS_PAGE_* order */
- NSMutableArray<NSString *> *tabNames=[NSMutableArray array];   /* the pages this game has (settings_page_present) */
- for(NSInteger p=0;p<SETTINGS_PAGES;p++)if(settings_page_present(p))[tabNames addObject:pageNames[(NSUInteger)p]];
+ NSArray<NSString *> *pageNames=@[settings_text("画面","Display"),settings_text("输入","Input"),settings_text("用户","User"),settings_text("画面效果","Effects"),settings_text("按键设置","Key bindings"),settings_text("着色器贡献","Shaders"),settings_text("性能排行榜","Performance"),settings_text("截图分享","Screenshots"),settings_text("陶笛","Ocarina"),@"VR",settings_text("辅助功能","Assists"),settings_text("添加物品","Items")];   /* SETTINGS_PAGE_* order */
+ NSMutableArray<NSString *> *tabNames=[NSMutableArray array];   /* the pages this game has, in tab order */
+ for(NSInteger s=0;s<SETTINGS_PAGES;s++){NSInteger p=settings_slot_page(s);if(p<SETTINGS_PAGES&&settings_page_present(p))[tabNames addObject:pageNames[(NSUInteger)p]];}
  TOTKTabs *tabs=[[TOTKTabs alloc] initWithLabels:tabNames target:self action:@selector(tabChanged:)];
  tabs.refusesFirstResponder=YES;tabs.frame=NSMakeRect(14,h-82,W-28,30);[self addSubview:tabs];self.tabs=tabs;
  NSMutableArray<NSView *> *pages=[NSMutableArray array];
@@ -712,6 +729,19 @@ enum { SETTINGS_W = 740, SETTINGS_NARROW_W = 600, SETTINGS_ROW_H = 34, SETTINGS_
 #endif
 #if SETTINGS_HAS_VR
  if(vr_enabled())[pages addObject:rowPage(SETTINGS_PAGE_VR)];
+ else [pages addObject:[[NSView alloc] initWithFrame:NSZeroRect]];
+#else
+ [pages addObject:[[NSView alloc] initWithFrame:NSZeroRect]];
+#endif
+#if SETTINGS_HAS_ASSISTS
+ [pages addObject:rowPage(SETTINGS_PAGE_ASSISTS)];
+#else
+ [pages addObject:[[NSView alloc] initWithFrame:NSZeroRect]];
+#endif
+#if SETTINGS_HAS_ITEMS
+ [pages addObject:rowPage(SETTINGS_PAGE_ITEMS)];
+#else
+ [pages addObject:[[NSView alloc] initWithFrame:NSZeroRect]];
 #endif
  self.pages=pages;
  /* The bottom line: the version on the left (PR #1210; the overlay keeps it too, user 2026-10-25); the reset buttons on the right
@@ -1289,6 +1319,9 @@ static void settings_show(int open) {   /* main thread */
 #endif
  if(open){g_settings_controller_active=NO;settings_panel_replace();}else [settingsPanel endCapture];
  settingsOpen=open;
+#if SETTINGS_HAS_ASSISTS
+ { void botw_panel_set(int open); botw_panel_set(open); }
+#endif
  runtime_gamepad_text_capture(open);
  if(open){runtime_input_clear();[settingsPanel center];[settingsPanel refresh];[(TOTKInputView *)window.contentView setCursorAutoHideEnabled:NO];}
  else{[window makeFirstResponder:window.contentView];

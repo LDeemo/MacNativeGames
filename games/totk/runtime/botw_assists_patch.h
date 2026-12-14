@@ -145,8 +145,9 @@ void botw_assist_save(void) {
     static const struct { const char *name; unsigned bit; } names[] = {
         {"stamina", BOTW_ASSIST_STAMINA}, {"arrows", BOTW_ASSIST_ARROWS}, {"wear", BOTW_ASSIST_WEAR},
         {"god", BOTW_ASSIST_GOD}, {"onehit", BOTW_ASSIST_ONEHIT}, {"rupees", BOTW_ASSIST_RUPEES},
+        {"silent", BOTW_ASSIST_SILENT}, {"horse", BOTW_ASSIST_HORSE}, {"places", BOTW_ASSIST_PLACES},
     };
-    char line[128] = "";
+    char line[192] = "";
     size_t n = 0;
     uint32_t flags = atomic_load(&g_assist_flags);
     for (size_t i = 0; i < sizeof names / sizeof names[0]; i++)
@@ -157,8 +158,9 @@ void botw_assist_load(void) {
     static const struct { const char *name; unsigned bit; } names[] = {
         {"stamina", BOTW_ASSIST_STAMINA}, {"arrows", BOTW_ASSIST_ARROWS}, {"wear", BOTW_ASSIST_WEAR},
         {"god", BOTW_ASSIST_GOD}, {"onehit", BOTW_ASSIST_ONEHIT}, {"rupees", BOTW_ASSIST_RUPEES},
+        {"silent", BOTW_ASSIST_SILENT}, {"horse", BOTW_ASSIST_HORSE}, {"places", BOTW_ASSIST_PLACES},
     };
-    char line[128];
+    char line[192];
     if (!runtime_setting_word("assists.txt", line, sizeof line)) return;
     uint32_t flags = 0;
     for (char *w = strtok(line, " \t\r\n"); w; w = strtok(NULL, " \t\r\n"))

@@ -43,7 +43,8 @@ static void settings_effects_restore(void) {
   dm_gfx_aa_method_set(method);
  }
  if(settings_read_number("graphics-sharpen.txt",0,100,&pct))dm_gfx_sharpen_set((int)pct);   /* as 1.4.3 reads it */
- botw_assist_load();   /* assists.txt: stamina, arrows, durability, god mode, one-hit kill, rupees */
+ botw_assist_load();   /* assists.txt */
+ botw_world_load();    /* world.txt: day length, freeze, weather */
 }
 /* The page's "Reset to defaults": every switch on, the game's FXAA (1.4.3's defaults: FXAA Original, SMAA High), no
    sharpening, and their files removed. */
@@ -51,8 +52,7 @@ static void settings_botw_effects_reset(void) {
  for(int i=0;i<dm_gfx_fx_count();i++)if(!dm_gfx_fx_on(i))dm_gfx_fx_set(i,1);
  dm_gfx_fxaa_quality_set(0);dm_gfx_aa_method_set(1);dm_gfx_smaa_quality_set(2);dm_gfx_sharpen_set(0);
  for(const char *const *f=(const char *const[]){"graphics-effects.txt","graphics-fxaa.txt","graphics-aa-method.txt","graphics-fxaa-quality.txt",
-  "graphics-smaa-quality.txt","graphics-sharpen.txt","assists.txt",NULL};*f;f++)runtime_setting_remove(*f);
- botw_assist_reset();
+  "graphics-smaa-quality.txt","graphics-sharpen.txt",NULL};*f;f++)runtime_setting_remove(*f);
 }
 /* The sun shadows' row (settings_botw_shadow_row in settings_panel.h names it): off, the game's sizes or 2048 per cascade.
    The sizes are the next launch's (botw_shadow_res.h); off is the effect switch "shadow" and acts at once (P9, 2026-11-05:
@@ -71,21 +71,9 @@ static TOTKSettingRow *settings_botw190_shadow_row(NSString *t) {
   ^int{return dm_gfx_fx_on(fx)?runtime_shadow_res_saved():-1;},
   ^(int v){dm_gfx_fx_set(fx,v>=0);if(v>=0)runtime_shadow_res_save(v);settings_effects_save();});
 }
-/* One assist. Rupees need no code site (a heap scan). The others stay grey until botw_assist_install patched this build. */
-static TOTKSettingRow *settings_botw_assist_row(NSString *title, unsigned bit) {
- if(bit!=BOTW_ASSIST_RUPEES&&!botw_assist_available())return settings_fixed(title,settings_text("这个版本没有","Not in this version"));
- return settings_row(title,nil,nil,^int{return botw_assist_on(bit);},^(int v){botw_assist_set(bit,v);botw_assist_save();});
-}
 static NSArray<TOTKSettingRow *> *settings_effect_rows(void) {
  NSString *none=settings_text("这个版本没有","Not in this version");
  NSMutableArray<TOTKSettingRow *> *rows=[NSMutableArray arrayWithObjects:
-  settings_fixed(settings_text("辅助功能","Assists"),settings_text("立刻生效，默认关","At once, off to start")),
-  settings_botw_assist_row(settings_text("无限精力","Infinite stamina"),BOTW_ASSIST_STAMINA),
-  settings_botw_assist_row(settings_text("箭矢不消耗","Infinite arrows"),BOTW_ASSIST_ARROWS),
-  settings_botw_assist_row(settings_text("武器不掉耐久","Unbreakable weapons"),BOTW_ASSIST_WEAR),
-  settings_botw_assist_row(settings_text("无限生命","God mode"),BOTW_ASSIST_GOD),
-  settings_botw_assist_row(settings_text("一击必杀","One-hit kill"),BOTW_ASSIST_ONEHIT),
-  settings_botw_assist_row(settings_text("无限卢比","Infinite rupees"),BOTW_ASSIST_RUPEES),
   settings_botw_fov_row(),
   settings_fixed(settings_text("模型细节距离（LOD）","Model detail distance (LOD)"),none),settings_fixed(settings_text("渲染距离","Render distance"),none),
   settings_botw_shadow_row(),nil];

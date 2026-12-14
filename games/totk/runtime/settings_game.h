@@ -112,6 +112,10 @@
 #if defined(TOTK_GAME_V143) || defined(GAME_BOTW190)
 #define SETTINGS_HAS_AA_ROWS 1   /* the effects page's quality row follows the method (settings_aa_rebuild, part 2) */
 #endif
+#ifdef GAME_BOTW190
+#define SETTINGS_HAS_ASSISTS 1
+#define SETTINGS_HAS_ITEMS 1
+#endif
 #include "totk_fps_limit.h"   /* totk_fps_limits: the frame lock choices */
 #include "aspect_math.h"     /* aspect_near, ASPECT_GAME */
 #include "../zeldaVR/runtime/vr_camera.h"   /* runtime_camera_distance_*: 1.4.3's camera hook, a default elsewhere */
@@ -661,6 +665,9 @@ static TOTKSettingRow *settings_botw_shadow_row(void);   /* below: Breath of the
 static TOTKSettingRow *settings_botw_fov_row(void);      /* below: Breath of the Wild 1.9.0's, greyed elsewhere */
 #ifdef GAME_BOTW190
 #include "botw_effects.h"   /* Breath of the Wild 1.9.0's page: the effect switches its shaders allow (PR #1602) */
+#ifdef GAME_BOTW190
+#include "botw_pages.h"     /* 辅助功能 and 添加物品 */
+#endif
 #else
 static NSArray<TOTKSettingRow *> *settings_effect_rows(void) {   /* other versions: the page says so */
  NSString *none=settings_text("这个版本没有","Not in this version");
@@ -868,7 +875,7 @@ static NSArray<TOTKSettingRow *> *settings_rows(void) {
   @[@(GAMEPAD_TYPE_AUTO),@(GAMEPAD_TYPE_XBOX),@(GAMEPAD_TYPE_PLAYSTATION),@(GAMEPAD_TYPE_SWITCH)],
   ^int{return runtime_gamepad_type(NULL);},^(int v){runtime_gamepad_type_set(v);});
  pad.firstTitle=^NSString *{return settings_pad_auto_text();};[rows addObject:pad];
-#if defined(TOTK_GAME_V143)
+#if defined(TOTK_GAME_V143) || defined(GAME_BOTW)
  [rows addObject:settings_row(settings_text("按键提示图标","Button prompts"),
   @[settings_text("自动","Auto"),settings_text("键盘和鼠标","Keyboard / mouse"),@"Xbox",@"PlayStation",@"Switch",settings_text("关闭（游戏原图标）","Off (the game's icons)")],
   @[@(PROMPT_AUTO),@(PROMPT_KEYBOARD),@(PROMPT_XBOX),@(PROMPT_PLAYSTATION),@(PROMPT_SWITCH),@(PROMPT_STYLE_OFF)],
@@ -926,6 +933,9 @@ static NSArray<TOTKSettingRow *> *settings_rows(void) {
   settings_vr_rows(rows);
   for(NSUInteger i=vr;i<rows.count;i++)rows[i].page=SETTINGS_PAGE_VR;
  }
+#ifdef GAME_BOTW190
+ settings_botw_extra_rows(rows);
+#endif
  return rows;
 }
 /* The game actions the key bindings page lists, in its order; action -1 starts a section (SettingsAction,

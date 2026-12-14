@@ -5837,6 +5837,9 @@ static void upt_pages(const void *mem, uint64_t size) {
 }
 static int upt_on(void) { static int on = -1; if (on < 0) on = getenv("DM_NVN_UPTIME") != NULL; return on; }
 static inline void upt_mark(int i) { if (upt_on()) g_upt[i] = clock_gettime_nsec_np(CLOCK_MONOTONIC); }
+#ifdef GAME_BOTW
+#include "botw_prompt_sheet.h"
+#endif
 static id<MTLTexture> pkg_upload(const tex_t *t, uint64_t *stamp, reup_key *key, NvPkg *pk) {
     struct timespec a, b; clock_gettime(CLOCK_MONOTONIC, &a);
     struct rusage ru0; if (upt_on()) { upt_pages(t->mem, t->L.size); getrusage(RUSAGE_SELF, &ru0); memset(g_upt, 0, sizeof g_upt); g_upt_path = 0; upt_mark(0); }
@@ -6033,6 +6036,9 @@ static id<MTLTexture> pkg_upload_(const tex_t *t, uint64_t *stamp, reup_key *key
     size_t xtotal = 0;   // output of the BC2/3/4/5/7 transcoder
     if (tck) for (unsigned l = drop; l < d.mipmapLevelCount + drop; l++) { uint32_t w = MAX(t->d.width >> l, 1u), h = MAX(t->d.height >> l, 1u); xtotal += (size_t)((w + 3) / 4) * tco * ((h + 3) / 4) * layers; }
     int use_gpu = (!unp || gdec) && (!tca || gtca) && g_nvn_deswz_gpu && !nvn_tex_is_linear(&t->d) && mtl_addr_known((uint64_t)t->mem, t->L.size);   // TOTK: linear textures take the CPU row copy
+#ifdef GAME_BOTW
+    if (botw_prompt_sheet_candidate(t) || botw_prompt_layout_candidate(t)) use_gpu = 0;   /* button sheet and HUD masks are rewritten in the CPU copy */
+#endif
     if (g_nvn_deswz_gpu && !use_gpu && !unp) RED_ONCE(40, "预排布贴图存储不在内存池里，回退 CPU");
     upt_mark(3);
     if (use_gpu) {
@@ -6166,6 +6172,12 @@ static id<MTLTexture> pkg_upload_(const tex_t *t, uint64_t *stamp, reup_key *key
                 for (size_t r = 0; r < rows; r++) memcpy((uint8_t *)stg.contents + off + r * pitch, t->mem + r * stride, pitch);
             } else
             if (nvn_deswizzle(&t->d, l, y, t->mem, (uint8_t *)stg.contents + off, pitch)) { RED_ONCE(9, "解排布失败 格式 %#x 目标 %d", t->d.format, t->d.target); break; }
+#ifdef GAME_BOTW
+            if (l == 0 && y == 0 && w == 256 && h == 1024 && t->d.format == 0x49 && pitch * rows >= BOTW_PROMPT_SHEET_BYTES)
+                botw_prompt_prepare_upload(t->serial, t->mem, (uint8_t *)stg.contents + off, pitch * rows);
+            if (l == 0 && y == 0 && botw_prompt_layout_candidate(t) && pitch >= w && rows >= h)
+                botw_prompt_prepare_layout(t->serial, (uint8_t *)stg.contents + off, w, h, pitch);
+#endif
             up_blit_add(stg, off, pitch, pitch * rows, MTLSizeMake(w, h, z), mt, y, l - drop);
             off += pitch * rows * z;
         }
@@ -6315,6 +6327,9 @@ static void *tex_mtl_p(const tex_t *ct) {
                     static int fix = -1; if (fix < 0) fix = getenv("DM_NVN_DIRTYFIX") != NULL;   // TOTK diagnostic: DM_NVN_DIRTYFIX=1 re-uploads on a missed change
                     if (fix) clean = 0;
                 }
+#ifdef GAME_BOTW
+                if (clean && botw_prompt_sheet_stale(t)) clean = 0;
+#endif
                 if (clean) return (__bridge void *)pk->tex;
             }
             TILELOG(t, "re-upload from the pool bytes");

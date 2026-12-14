@@ -141,6 +141,21 @@ def program(source, name):
     return path
 
 
+def local_botw_runtime(name, dest):
+    """The Breath of the Wild runtime built on this machine (assists and button prompts) is left in place.
+    The release's prebuilt program would replace it, and a fast update would drop those changes."""
+    if name != 'totk-native-botw190':
+        return False
+    dest = Path(dest)
+    if not dest.is_file():
+        return False
+    try:
+        data = dest.read_bytes()
+    except OSError:
+        return False
+    return b'button prompts: External_00' in data and b'[botw] assists:' in data
+
+
 def place(source, name, dest, why=''):
     """Put the prebuilt `name` at dest (executable) and say so; False when there is none, so the caller compiles. With
     MNG_PREBUILT_ONLY=1 a missing one raises Missing instead."""
@@ -150,6 +165,9 @@ def place(source, name, dest, why=''):
             raise Missing(f'{name}: no prebuilt program for this source (MNG_PREBUILT_ONLY=1){": " + why if why else ""}')
         return False
     dest = Path(dest)
+    if local_botw_runtime(name, dest):
+        print(f'   {name}: keeping the locally built program (assists and button prompts)', flush=True)
+        return True
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_name(dest.name + '.prebuilt-partial')
     shutil.copy2(path, tmp)

@@ -187,8 +187,12 @@ static void pad_tick_advance(void) {
         if (now < atomic_load(&g_pad_dir_until)) fprintf(stderr, "[pad] %.4f present thread %#x: tick %u (step %.2f ms)\n", now * 1e-9, runtime_thread_current_handle(), tick, seconds * 1e3);
     }
 }
+void botw_world_frame(void);
 void runtime_frame_step_update(uint64_t now_ns) {
     botw_stereo_tick(now_ns);
+#ifdef GAME_BOTW190
+    botw_world_frame();
+#endif
     botw_aspect_apply();   /* the aspect ratio */
     botw_output_tick();    /* key 3 */
     if (!frame_step_data || !now_ns) return;
@@ -1428,6 +1432,7 @@ static void patch_capture_res(Module *m) {
             "stubs at main+%#llx; TOTK_CAPTURE_RES=0 keeps 720p)\n", k, h, min_w, (unsigned long long)stub);
 }
 #include "botw_assists_patch.h"   /* 1.9.0 assists: after g_capture_stub, whose tail the veneers follow */
+#include "botw_world.h"           /* time, weather, horse, map markers, items */
 #endif
 
 /* TOTK_PCHTXT=<file> (runtime/pchtxt.h, the reader both games share), 1.9.0 and 1.6.0 (1.6.0 untested: no 1.6.0 game
@@ -1454,6 +1459,7 @@ void runtime_game_patches(Module *m) {
     patch_capture_res(m);   /* after patch_font_size: its stubs follow the typing-speed stub */
 #ifdef GAME_BOTW190
     botw_assist_install(m);   /* stamina, arrows, durability, god mode, one-hit kill, rupees; the veneers follow the capture stub */
+    botw_extra_install(m);
 #endif
     botw_aspect_install(m);
     botw_vr_camera_install(m);
