@@ -29,6 +29,22 @@ class Refused(Exception):
     pass
 
 
+CHARACTER_SELECT = Path(__file__).resolve().parent / 'character_select.py'
+
+
+# The ports added 2026-12-01 (user: "加入 建议第一批"): each built by its own games/<game>/build.py with the launcher's
+# arguments (game, -k, --update, --dlc, --firmware / --shared-fonts, --work, -o)
+PORTS = ('xc3', 'kirby', 'mvdk', 'wonder',
+         'ssbu', 'ot0', 'ori',   # the second batch (user 2026-12-01: "第一档 加入")
+         'pokesv', 'pla', 'unicorn', 'by3', 'alc', 'lm3', 'p5r')   # the third batch (2026-12-01)
+# The games whose build reads no fonts at all, so none is passed: TMNT (after PR #2125), Octopath Traveler 0 (no fonts
+# step) and Persona 5 Royal (app/launcher.c asks for no system font; its build.py says the fonts given are not used)
+NO_FONTS_PASSED = ('tmnt', 'ot0', 'p5r')
+# The games built by their own games/<game>/build.py: those with an update without game files (update_runtime.py
+# standalone_game: Mario Kart 8 Deluxe since 2026-12-09, as Odyssey) and the ports above, which have none
+OWN_BUILDS = ('dread', 'tmnt', 'acnh', 'eow', 'odyssey', 'mk8dx', *PORTS)
+
+
 def express_plan(app, python=sys.executable, work=None, quick=False):
     """update_runtime.py --plan for an installed app (tools/builder_jobs/installed.py asks the same). quick: asked for a
     快速启动, whose update makes only the title's shaders again, so a new translator or chain needs no full build for it
@@ -44,8 +60,17 @@ def same_version(plan, update_plan):
     when it is known: a card image without [vNNN] in its name, or files of another version, take the full build."""
     if update_plan.get('game') != plan.get('game'):
         return False
-    if plan['game'] == 'oot':   # one version is built (131072), checked by the build itself
+    if plan['game'] in ('oot', 'fefw'):   # one version is built (131072), checked by the build itself
         return True
+    # The Switch 2 games of build_app.py's NS2 table (Bananza, Pokopia, the Nintendo Switch 2 Edition of Tears of the
+    # Kingdom; their game is the table's version, repo.game_of_title) are built of one update each, the one the table
+    # pins (unchanged since each was added; changing one in place would need this revisited). Their plan carries no
+    # update_version, so the comparison below took 0 against Bananza's 458752 and Pokopia's 655360: their files beside an
+    # installed app were built again in full instead of an express update (until 2026-12-11). Files that hold the pinned
+    # update are the app's version; a dump folder of another one takes the full build, which refuses it (main_ns2).
+    ns2 = {g['version']: g for g in repo.build_app().NS2.values()}
+    if plan['game'] in ns2:
+        return bool(plan.get('base')) and repo.build_app().ns2_holds_update(Path(plan['base']), ns2[plan['game']]['update'])
     if plan['game'] == 'tmnt':
         return update_plan.get('version') == 'v0' and not plan.get('update')
     if plan['game'] == 'dread':
@@ -53,8 +78,12 @@ def same_version(plan, update_plan):
         return expected is not None and (plan.get('update_version') if plan.get('update') else 0) == expected
     if plan['game'] == 'odyssey':   # 1.3.0 and 1.4.1 build the same app (the same code and merged data)
         return True
+    if plan['game'] in PORTS:   # no update without the game files (update_runtime.plan answers full): never reached
+        return False
     if plan['game'] == 'eow':   # one version is built (1.1.0)
         return plan.get('update_version') == 196608
+    if plan['game'] == 'mk8dx':   # one version is built (4.0.1: games/mk8dx/assets/expected-4.0.1.json version_raw)
+        return plan.get('update_version') == 1507328
     if plan['game'] == 'acnh':   # update_runtime.plan: 'v<update version>' of the app
         return plan.get('update') is not None and update_plan.get('version') == f'v{plan.get("update_version")}'
     app_version = repo.build_app().VERSIONS.get(update_plan.get('version') or '', {}).get('version')
@@ -66,6 +95,8 @@ def command(request, python=sys.executable):
     """(script, arguments, work folder, app path, kind, game) for a request, kind being express, fast or full (the three updates
     of docs/install.md, the fastest that fits; user 2026-11-12: "不要用最慢的形式打包"):
       {update: <app>, shaders: true}                  only its shaders and pipelines, from the newest list: shader_update.py
+      {install: 'character-select', app: <app>}       OoT Character Select with one click (kind mod-install, an Ocarina
+                                                      of Time app an express or fast update fits): character_select.py
       {update: <app>, work?}                          an installed app, without files: update_runtime.py [--seed]
                                                       [--work <work>] (a work folder moved on the Storage page;
                                                       the app records it from then on)
@@ -75,6 +106,14 @@ def command(request, python=sys.executable):
     The work folder is the one the app records, else work_root/<game>, else build_app.default_work (the one rule of
     build_app.py, update_runtime.py and the Launcher)."""
     b = repo.build_app()
+    if request.get('install') == 'character-select':   # OoT Character Select with one click (character_select.py)
+        app = Path(request['app']).expanduser()
+        up = express_plan(app, python)
+        if up.get('game') != 'oot':
+            raise Refused(t('OoT Character Select is a mod for Ocarina of Time', 'OoT Character Select 是时之笛的模组'))
+        if up['kind'] not in ('express', 'fast') or not up.get('work'):
+            raise Refused(t(f'this app needs a full build first: {up["reason"]}', f'这个 App 要先完整打包一次：{up["reason"]}'))
+        return CHARACTER_SELECT, [str(app), '--work', str(up['work'])], Path(up['work']), app, 'mod-install', 'oot'
     if request.get('update') and request.get('shaders'):   # only the shaders and pipelines (shader_update.py)
         app = Path(request['update']).expanduser()
         up = express_plan(app, python)
@@ -106,22 +145,25 @@ def command(request, python=sys.executable):
     work = b.default_work(out, plan['game'])[0] if out.is_dir() or not work_root else Path(work_root).expanduser() / plan['game']
     if out.is_dir():
         up = express_plan(out, python, quick=bool(request.get('quick')))
-        if up['kind'] in ('express', 'fast') and same_version(plan, up):
+        from tools.builder_jobs import code_mods   # the code mods switched on differ from the app's: a full build merges them,
+        home = Path(os.environ.get('MNG_HOME') or Path.home())   # but Ocarina of Time's update does (run(): --code-mod)
+        if up['kind'] in ('express', 'fast') and same_version(plan, up) and \
+                (plan['game'] in code_mods.UPDATE_MERGES or not code_mods.pending(plan, home, out)):
             return (repo.UPDATE_RUNTIME, [str(out)] + (['--seed'] if up['kind'] == 'fast' else []), Path(up['work']), out,
                     up['kind'], plan['game'])
     argv = [plan['base']]
-    if plan.get('keys') and plan['game'] in ('totk', 'botw', 'dread', 'tmnt', 'acnh', 'eow', 'odyssey'):
+    if plan.get('keys') and plan['game'] in ('totk', 'botw', 'dread', 'tmnt', 'acnh', 'eow', 'odyssey', 'mk8dx', *PORTS):
         argv += ['-k', plan['keys']]
     if plan.get('update'):
         argv += ['--update', plan['update']]
     for dlc in plan.get('dlc') or []:
         argv += ['--dlc', dlc]
-    if plan.get('firmware') and plan['game'] != 'tmnt':
+    if plan.get('firmware') and plan['game'] not in NO_FONTS_PASSED:
         argv += ['--firmware', plan['firmware']]
-    elif plan.get('fonts') and plan['game'] != 'tmnt':
+    elif plan.get('fonts') and plan['game'] not in NO_FONTS_PASSED:
         argv += ['--shared-fonts', plan['fonts']]
     argv += ['--work', str(work), '-o', str(out)]
-    script = repo.REPO/f'games/{plan["game"]}/build.py' if plan['game'] in ('dread', 'tmnt', 'acnh', 'eow', 'odyssey') else repo.BUILD_APP
+    script = repo.REPO/f'games/{plan["game"]}/build.py' if plan['game'] in OWN_BUILDS else repo.BUILD_APP
     return script, argv, work, out, 'full', plan['game']
 
 
@@ -229,6 +271,13 @@ def run(request, emit, history_dir, python=sys.executable, script=None, record=N
         if extra:
             at = argv.index('--work')
             argv = argv[:at] + extra + argv[at:]
+    elif kind in ('express', 'fast') and script is None:   # Ocarina of Time: other code mods than the app's, merged by the update
+        from tools.builder_jobs import code_mods
+        extra, writer = code_mods.update_arguments(game, home, out)
+        if extra:
+            argv, record_mods = argv + extra, writer
+            emit('log', text=t('the code mods switched on changed: main is made again in this update',
+                               '打开代码的模组变了：这次更新会重新合并、改写游戏代码（main）'))
     # each kind of update has its own measured history: an express update takes minutes, a full build much longer
     record = history.record_path(history_dir, game, ('macos-quick' if request.get('quick') else
                                                       'macos' if kind == 'full' else f'macos-{kind}'))
@@ -334,8 +383,18 @@ def run(request, emit, history_dir, python=sys.executable, script=None, record=N
     message = error[0] if error else (t(f'the build was cancelled (exit {code})', f'打包已停止（退出码 {code}）')
                                       if cancelled.is_set() else
                                       t(f'{Path(script).name} stopped (exit {code})', f'{Path(script).name} 停下了（退出码 {code}）'))
-    emit('done', ok=False, cancelled=cancelled.is_set(), message=message, detail='\n'.join(error[1:])[-6000:],
-         step_log=failed_log, log=str(keep), elapsed=round(end - start),
+    detail = '\n'.join(error[1:])[-6000:]
+    # the error report with the build's whole log, unless turned off (build_errors.py, error_reports.py; user
+    # 2026-12-13): saved to ~/Library/Logs/MacNativeGames/build-errors, then sent; not a cancel, not a test's script
+    reported = False
+    if real_build and not cancelled.is_set():
+        from tools.builder_jobs import build_errors, error_reports
+        fields = build_errors.report(game=game, kind=kind, message=message, detail=detail, step_log=failed_log,
+                                     build_log=keep, work=work, source=os.environ.get('MNG_JOB_SOURCE'))
+        saved = fields and error_reports.queue_build(fields, error_reports.whole_build_log(failed_log, keep, start))
+        reported = bool(saved) and error_reports.start_sending()
+    emit('done', ok=False, cancelled=cancelled.is_set(), message=message, detail=detail,
+         step_log=failed_log, log=str(keep), elapsed=round(end - start), reported=reported,
          note=mods_note(game, out, False, '\n'.join(error)) if kind == 'full' else '')
     return code or 1
 

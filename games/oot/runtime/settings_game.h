@@ -2,7 +2,8 @@
    Its rows are those of the Tears of the Kingdom runtime it was made from, as they were then (no GPU keep-alive switch,
    edge smoothing a plain switch), with the branches of the other games left out; and its own (the GAME_OOT blocks): the
    display page's resolution is the canvas and the 3D picture together (graphics-canvas.txt, 720p native by default), its
-   upscaler, the end-of-frame network at a native resolution and the game's quality profile, all in force at once; with
+   switch that follows the window and the game's quality profile, all in force at once (the upscaler is always MetalFX and
+   the end-of-frame network at a native resolution always skipped: not settings); with
    no frame mode saved it starts locked at 30. The Effects page has edge smoothing and anisotropic filtering; the rows
    only Tears of the Kingdom 1.4.3 and Breath of the Wild 1.9.0 have show "Not in this version". The GAME_OOT blocks are
    the Mac's (!TARGET_OS_IPHONE; the phone has no panel, ios/Sources/settings_map.h offers the resolution there). */
@@ -15,6 +16,8 @@
 #define SETTINGS_HAS_VR 1
 #if !TARGET_OS_IPHONE
 #define SETTINGS_HAS_OCARINA 1   /* the 陶笛 page: the songs played into the game's microphone (user 2026-11-20) */
+#define SETTINGS_HAS_MODELS 1    /* the 模型选择 page: be a character of OoT Character Select, swapped at once (2026-12-04) */
+#define SETTINGS_HAS_TRAVEL 1    /* the 瞬移 page: warp to any of 214 spots, the game's own warp (2026-12-08, warp_page.h, oot_warp.h) */
 #endif
 #include "totk_fps_limit.h"   /* totk_fps_limits: the frame lock choices */
 #include "aspect_math.h"     /* aspect_near, ASPECT_GAME */
@@ -74,6 +77,51 @@ static NSTimer *settingsRestoreTimer;
    used to open at 1920x1080 and take the choice's size 1.5 s later, larger first and then smaller once 720p became the
    default (user 2026-11-10: "窗口 为什么 先变大 后变小？"). */
 static int settings_oot_canvas_saved(void){int v;return settings_read_int("graphics-canvas.txt",&v)&&((v>=0&&v<=7)||v==8)?v==8?0:v:1;}   /* 6 and 7: 4K from 2K and native 4K, since 2026-11-18 */
+/* 自适应窗口分辨率 (user 2026-12-08: "自适应在哪？"; Tears of the Kingdom's switch, d352cfe6): on, the picture takes the window's
+   shape and size. The aspect ratio is the window's (0.5..8; the 16:9 canvas with the 3D at that ratio, widened over the window
+   as the Aspect ratio row does), so there are no bars; the canvas is the 16:9 size that covers the window's pixels both
+   ways, at most 3840x2160, the 3D at that size, no MetalFX (runtime_oot_window_canvas). Resolution and Aspect ratio are
+   greyed. A resize applies once the window has stayed put for half a second (each new canvas lays the display out again).
+   Off: the Resolution row's pick and the saved aspect ratio again. graphics-window-res.txt keeps on / off. */
+int runtime_oot_window_canvas(unsigned w,unsigned h);int runtime_oot_window_canvas_max(unsigned *w,unsigned *h);
+static int settingsWindowRes,settingsPendingWindowRes;static unsigned settingsWindowResGen;
+static CGSize settings_window_px(void){
+ if(metalLayer&&metalLayer.drawableSize.width>0)return metalLayer.drawableSize;
+ NSView *v=window.contentView;CGFloat s=window.backingScaleFactor>0?window.backingScaleFactor:1;
+ return v?CGSizeMake(round(v.bounds.size.width*s),round(v.bounds.size.height*s)):CGSizeZero;
+}
+static int settings_window_res_fit(double pw,double ph,unsigned *w,unsigned *h){
+ unsigned mw=0,mh=0;if(!runtime_oot_window_canvas_max(&mw,&mh)||!(pw>=1)||!(ph>=1))return 0;
+ double fh=fmin(fmax(ph,pw*9.0/16),fmin((double)mh,mw*9.0/16));
+ unsigned u=(unsigned)floor(fh/18+1e-3);if(u<20)return 0;
+ *w=u*32;*h=u*18;return 1;
+}
+static int settings_window_res_apply(void){   /* 1 when applied (the window and the game's aspect cell are there) */
+ if(!settingsWindowRes||!window||!(runtime_aspect_ratio()>0))return 0;
+ CGSize px=settings_window_px();unsigned w,h;
+ if(!settings_window_res_fit(px.width,px.height,&w,&h))return 0;
+ float r=(float)fmin(8,fmax(0.5,px.width/px.height));
+ if(fabsf(runtime_aspect_ratio()-r)>1e-3f)runtime_aspect_set_ratio(r);
+ if(!runtime_oot_window_canvas(w,h))return 0;
+ fprintf(stderr,"[oot] settings: 自适应窗口分辨率, canvas %ux%u, aspect %.4f for the window %.0fx%.0f\n",w,h,r,px.width,px.height);
+ return 1;
+}
+static void settings_window_res_view(void){   /* frontend.m front_sync_drawable: the window's pixels changed */
+ if(!settingsWindowRes)return;
+ unsigned g=++settingsWindowResGen;
+ dispatch_after(dispatch_time(DISPATCH_TIME_NOW,500*NSEC_PER_MSEC),dispatch_get_main_queue(),^{if(g==settingsWindowResGen)settings_window_res_apply();});
+}
+static void settings_window_res_set(int on){
+ settingsWindowRes=on!=0;settingsPendingWindowRes=0;
+ runtime_setting_save("graphics-window-res.txt",settingsWindowRes?"on":"off","window resolution");
+ if(settingsWindowRes){settings_window_res_apply();return;}
+ char word[32];float ratio=16.0f/9;   /* the saved aspect ratio, else the game's own */
+ if(runtime_setting_word("graphics-aspect.txt",word,sizeof word)){char *end;float r=strtof(word,&end);if(end!=word&&isfinite(r)&&r>=0.5f&&r<=8)ratio=r;}
+ runtime_aspect_set_ratio(ratio);
+ runtime_oot_canvas_set(settingsOotCanvas,1);settings_oot_window_sync();   /* the Resolution row's pick */
+}
+#else
+static void settings_window_res_view(void){}
 #endif
 static void settings_save_frame(void) {
  char word[32];int fps=nvn_fps_lock(),mfx=mfx_requested();
@@ -110,11 +158,11 @@ static void settings_restore_begin(void) {
  else if(!getenv("TOTK_MFX"))nvn_fps_lock_set(30);   /* no frame mode saved: locked at 30 (user 2026-11-10: "游戏 默认 锁30 启动"); the panel's "off" is saved as a choice and stays off */
 #endif
 #if defined(GAME_OOT) && !TARGET_OS_IPHONE
- {extern void netbp_set_flag(int);if(!getenv("OOT_NET_BYPASS")&&settings_read_int("graphics-net-bypass.txt",&v)&&(v==0||v==1))netbp_set_flag(v);}
  {extern void runtime_operation_mode_choose(int,int);if(!getenv("TOTK_OPERATION_MODE")&&!(settings_read_int("graphics-profile.txt",&v)&&v==0))runtime_operation_mode_choose(0,0);}   /* no choice saved: the handheld quality profile (user 2026-11-10, after comparing in the panel) */   /* the handheld quality profile, before the guest starts */
- {extern void netbp_copy_set_flag(int);if(!getenv("OOT_NET_COPY")&&settings_read_int("graphics-net-copy.txt",&v)&&(v==0||v==1))netbp_copy_set_flag(v);}
  {int c=settings_oot_canvas_saved();   /* no choice saved: 1, 720p native (user 2026-11-10: "默认 用 掌机， 跳过 收尾网络 720原生"; it was 2, 1080p from 720p, since 2026-11-09); 9: no longer listed */
- settingsOotCanvas=c;runtime_oot_canvas_set(c,0);dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(1.5*NSEC_PER_SEC)),dispatch_get_main_queue(),^{settings_oot_window_sync();});}
+ settingsOotCanvas=c;
+ if(runtime_setting_word("graphics-window-res.txt",word,sizeof word)&&!strncmp(word,"on",2)){settingsWindowRes=1;settingsPendingWindowRes=1;}   /* the window decides (settings_restore_ready) */
+ else{runtime_oot_canvas_set(c,0);dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(1.5*NSEC_PER_SEC)),dispatch_get_main_queue(),^{settings_oot_window_sync();});}}
 #endif
  if(!getenv("TOTK_TAA")&&settings_read_int("graphics-taa.txt",&v)&&(v==0||v==1))taa_set(v);
  settings_ssao_restore();
@@ -127,6 +175,9 @@ static void settings_restore_begin(void) {
   char *end;float ratio=strtof(word,&end);while(*end==' '||*end=='\n'||*end=='\r'||*end=='\t')end++;
   if(end!=word&&!*end&&isfinite(ratio)&&ratio>=0.5f&&ratio<=8)settingsPendingAspect=ratio;
  }
+#if defined(GAME_OOT) && !TARGET_OS_IPHONE
+ if(settingsWindowRes)settingsPendingAspect=0;   /* 自适应窗口分辨率: the window's shape, not the saved ratio */
+#endif
 }
 static void settings_restore_ready(void) {
  if(settingsPendingAspect>0&&runtime_aspect_ratio()>0){
@@ -138,11 +189,20 @@ static void settings_restore_ready(void) {
   int mode=settingsPendingOutput;settingsPendingOutput=-1;
   if((outputModes&(1<<mode))&&runtime_output_mode_set(mode))settings_window_for(mode);
  }
- if(settingsPendingOutput<0&&settingsPendingAspect<=0){[settingsRestoreTimer invalidate];settingsRestoreTimer=nil;}
+ int pendingWindow=0;
+#if defined(GAME_OOT) && !TARGET_OS_IPHONE
+ if(settingsPendingWindowRes&&settings_window_res_apply())settingsPendingWindowRes=0;
+ pendingWindow=settingsPendingWindowRes;
+#endif
+ if(settingsPendingOutput<0&&settingsPendingAspect<=0&&!pendingWindow){[settingsRestoreTimer invalidate];settingsRestoreTimer=nil;}
 }
 static void settings_restore_start(void) {
  settings_restore_begin();
- if(settingsPendingOutput<0&&settingsPendingAspect<=0)return;
+ int pendingWindow=0;
+#if defined(GAME_OOT) && !TARGET_OS_IPHONE
+ pendingWindow=settingsPendingWindowRes;
+#endif
+ if(settingsPendingOutput<0&&settingsPendingAspect<=0&&!pendingWindow)return;
  settingsRestoreTimer=[NSTimer timerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *t){(void)t;settings_restore_ready();}];
  [NSRunLoop.mainRunLoop addTimer:settingsRestoreTimer forMode:NSRunLoopCommonModes];
 }
@@ -185,6 +245,9 @@ int vr_oot_arm_cm(void);
 void vr_oot_set_arm_cm(int cm);
 int vr_oot_hand_tilt(void);
 void vr_oot_set_hand_tilt(int deg);
+int vr_oot_wrist_deg(int side, int axis);   /* the wrist calibration (vr.md row 31; zeldaVR/gfx/oot_vr_wristcal_opts.h) */
+void vr_oot_set_wrist_deg(int side, int axis, int deg);
+int vr_oot_wrist_calibrate(const char *how);
 int vr_oot_left_handed(void);
 void vr_oot_set_left_handed(int on);
 int vr_oot_wrist(void);
@@ -197,6 +260,32 @@ int vr_oot_near_depth(void);
 void vr_oot_set_near_depth(int v);
 int vr_oot_reticle(void);
 void vr_oot_set_reticle(int on);
+int vr_oot_turn_speed(void);
+void vr_oot_set_turn_speed(int dps);
+int vr_oot_stick_jump(void);
+void vr_oot_set_stick_jump(int on);
+int vr_oot_move_head(void);
+void vr_oot_set_move_head(int on);
+int vr_oot_hud_deg(void);
+void vr_oot_set_hud_deg(int v);
+int vr_oot_screen_deg(void);
+void vr_oot_set_screen_deg(int v);
+int vr_oot_wrist_size(void);
+void vr_oot_set_wrist_size(int v);
+int vr_oot_wrist_any(void);
+void vr_oot_set_wrist_any(int on);
+int vr_oot_reticle_size(void);
+void vr_oot_set_reticle_size(int v);
+int vr_oot_wheel_hand(void);
+void vr_oot_set_wheel_hand(int on);
+int vr_oot_hand_marks(void);
+void vr_oot_set_hand_marks(int on);
+int vr_oot_detail(void);
+void vr_oot_set_detail(int v);
+int vr_oot_lod_true(void);
+void vr_oot_set_lod_true(int on);
+int vr_oot_quick_select(void);
+void vr_oot_set_quick_select(int on);
 int vr_oot_events_eyes(void);
 void vr_oot_set_events_eyes(int on);
 int vr_oot_blade(void);
@@ -205,6 +294,54 @@ int vr_oot_swing_speed(void);
 void vr_oot_set_swing_speed(int v);
 int vr_oot_swing_arc(void);
 void vr_oot_set_swing_arc(int v);
+int vr_oot_bow_grip(void);
+void vr_oot_set_bow_grip(int on);
+int vr_oot_string_input(void);
+void vr_oot_set_string_input(int v);
+int vr_oot_bow_size(void);
+void vr_oot_set_bow_size(int v);
+int vr_oot_arrow_fx(void);
+void vr_oot_set_arrow_fx(int v);
+int vr_oot_eye_cm(void);
+void vr_oot_set_eye_cm(int cm);
+int vr_oot_crawl(void);
+void vr_oot_set_crawl(int on);
+int vr_oot_crawl_pose(void);
+void vr_oot_set_crawl_pose(int on);
+int vr_oot_crawl_cm(void);
+void vr_oot_set_crawl_cm(int cm);
+int vr_oot_held_grip(void);
+void vr_oot_set_held_grip(int on);
+int vr_oot_legs(void);
+void vr_oot_set_legs(int on);
+int vr_oot_wear(void);
+void vr_oot_set_wear(int on);
+int vr_oot_worn(void);
+void vr_oot_set_worn(int on);
+int vr_oot_hookshot_hands(void);
+void vr_oot_set_hookshot_hands(int on);
+int vr_oot_boomerang_hands(void);
+void vr_oot_set_boomerang_hands(int on);
+int vr_oot_boomerang_throw(void);
+void vr_oot_set_boomerang_throw(int v);
+int vr_oot_bottle_hands(void);
+void vr_oot_set_bottle_hands(int on);
+int vr_oot_stick_hands(void);
+void vr_oot_set_stick_hands(int on);
+int vr_oot_bomb_hands(void);
+void vr_oot_set_bomb_hands(int on);
+int vr_oot_bomb_throw_mode(void);
+void vr_oot_set_bomb_throw_mode(int v);
+int vr_oot_bomb_strength(void);
+void vr_oot_set_bomb_strength(int v);
+int vr_oot_bomb_pull(void);
+void vr_oot_set_bomb_pull(int on);
+int vr_oot_bomb_reach_dm(void);
+void vr_oot_set_bomb_reach_dm(int v);
+int vr_oot_bomb_cone(void);
+void vr_oot_set_bomb_cone(int v);
+int vr_oot_bomb_flowers(void);
+void vr_oot_set_bomb_flowers(int on);
 void vr_set_motion(int on);
 /* Third-person camera distance (zeldaVR, user 2026-10-26: "在第三人称 时候 调整 摄像机距离 ... 在设置里 我可以设置"):
    1.4.3's camera hook (game_patches_v143.c) moves the camera along its view; with VR and without. Other versions have
@@ -225,6 +362,16 @@ static void settings_camera_rows(NSMutableArray<TOTKSettingRow *> *rows) {
     settings_text("近 4 米","4 m closer"),settings_text("近 5 米","5 m closer")],   /* user 2026-10-26: "改成 近1m 近2m 近3m 近4m 近5m" */
   @[@0,@-100,@-200,@-300,@-400,@-500],^int{return runtime_camera_distance_cm();},^(int v){runtime_camera_distance_set(v);})];
 }
+#if defined(GAME_OOT) && !TARGET_OS_IPHONE
+#include "settings_vr_gear.h"   /* the sword and the shield in the hands (vr.md rows 42-53) */
+#endif
+#if defined(GAME_OOT) && !TARGET_OS_IPHONE
+#include "settings_vr_scene.h"
+#include "settings_vr_window.h"   /* the window view (vr.md row 3) */
+#endif
+#if defined(GAME_OOT) && !TARGET_OS_IPHONE
+#include "settings_vr_menu.h"   /* the VR menu in the headset and the big screen's drag (vr.md rows 90, 4) */
+#endif
 static void settings_vr_rows(NSMutableArray<TOTKSettingRow *> *rows) {
  if(!vr_enabled())return;
  [rows addObject:settings_row(settings_text("VR 设置 · 视角","VR · view"),@[settings_text("第一人称","First person"),settings_text("第三人称","Third person")],@[@1,@0],
@@ -252,12 +399,42 @@ static void settings_vr_rows(NSMutableArray<TOTKSettingRow *> *rows) {
  [rows addObject:settings_row(settings_text("立体（深度重投影）","Stereo (from the depth)"),nil,nil,^int{return vr_dstereo();},^(int v){vr_set_dstereo(v);})];
  [rows addObject:settings_row(settings_text("立体 · 近处（手和剑）","Stereo · close to the eyes (hands, sword)"),@[settings_text("弱（边缘缝隙小）","Low (small gaps at edges)"),settings_text("中","Medium"),settings_text("全","Full")],@[@0,@1,@2],
   ^int{return vr_oot_near_depth();},^(int v){vr_oot_set_near_depth(v);})];
+ [rows addObject:settings_row(settings_text("模型细节距离","Model detail distance"),@[settings_text("和游戏一样（推荐）","As the game has it (recommended)"),settings_text("近一些（省性能）","Closer (faster)"),
+   settings_text("远一些","Further"),settings_text("最远","Furthest"),settings_text("关（按头显的视场算，最粗）","Off (by the headset's angle, coarsest)")],@[@0,@1,@2,@3,@4],
+  ^int{return vr_oot_detail();},^(int v){vr_oot_set_detail(v);})];
+ [rows addObject:settings_row(settings_text("模型细节按到眼睛的距离（转头时旁边的东西不变）","Model detail by the distance to the eyes (what is beside you stays as you turn)"),nil,nil,^int{return vr_oot_lod_true();},^(int v){vr_oot_set_lod_true(v);})];
  [rows addObject:settings_row(settings_text("第一人称 · 身体","First person · body"),@[settings_text("只显示手臂","Arms only"),settings_text("不显示","None"),settings_text("整个身体","Whole body")],@[@0,@1,@2],
   ^int{return vr_oot_body_mode();},^(int v){vr_oot_set_body_mode(v);})];
  {TOTKSettingRow *r=settings_row(settings_text("第一人称 · 你的臂长（厘米）","First person · your arm (cm)"),nil,nil,^int{return vr_oot_arm_cm();},^(int v){vr_oot_set_arm_cm(v);});
   r.sliderMin=30;r.sliderMax=80;[rows addObject:r];}
  {TOTKSettingRow *r=settings_row(settings_text("第一人称 · 手部倾斜（度）","First person · hand tilt (degrees)"),nil,nil,^int{return vr_oot_hand_tilt();},^(int v){vr_oot_set_hand_tilt(v);});
   r.sliderMin=-60;r.sliderMax=60;[rows addObject:r];}
+ /* the wrist calibration and its six fine-tunes (vr.md row 31, HookshotVR's "Calibrate wrists"; zeldaVR/gfx/oot_vr_wristcal_opts.h):
+    the button records both controllers as they are held now; in the game, Menu held + A does the same */
+ {TOTKSettingRow *r=[TOTKSettingRow new];r.title=settings_text("第一人称 · 手腕校准（双手前伸、掌心相对、拇指朝上，按“校准”；游戏里按住 Menu 再按 A）",
+   "First person · wrist calibration (both hands ahead, palms facing, thumbs up, then Calibrate; in the game, hold Menu and press A)");
+  r.text=^NSString *{return [NSString stringWithFormat:settings_text("左 %d / %d / %d，右 %d / %d / %d 度","left %d / %d / %d, right %d / %d / %d deg"),
+   vr_oot_wrist_deg(0,0),vr_oot_wrist_deg(0,1),vr_oot_wrist_deg(0,2),vr_oot_wrist_deg(1,0),vr_oot_wrist_deg(1,1),vr_oot_wrist_deg(1,2)];};
+  r.buttonTitle=settings_text("校准","Calibrate");r.buttonAction=^{vr_oot_wrist_calibrate("the VR page");settings_refresh_all();};
+  [rows addObject:r];}
+ {NSArray<NSString *> *wrist=@[settings_text("第一人称 · 左手腕 俯仰（度）","First person · left wrist pitch (degrees)"),settings_text("第一人称 · 左手腕 偏转（度）","First person · left wrist yaw (degrees)"),
+   settings_text("第一人称 · 左手腕 翻转（度）","First person · left wrist roll (degrees)"),settings_text("第一人称 · 右手腕 俯仰（度）","First person · right wrist pitch (degrees)"),
+   settings_text("第一人称 · 右手腕 偏转（度）","First person · right wrist yaw (degrees)"),settings_text("第一人称 · 右手腕 翻转（度）","First person · right wrist roll (degrees)")];
+  for(int k=0;k<6;k++){const int side=k/3,axis=k%3;
+   TOTKSettingRow *r=settings_row(wrist[(NSUInteger)k],nil,nil,^int{return vr_oot_wrist_deg(side,axis);},^(int v){vr_oot_set_wrist_deg(side,axis,v);});
+   r.sliderMin=-180;r.sliderMax=180;[rows addObject:r];}}
+ /* first person's eyes, legs, grips and what Link wears (rows 6, 12, 32, 34-37 of vr.md; totk_vr.m vr_oot_eye_cm and the rest) */
+ {TOTKSettingRow *r=settings_row(settings_text("第一人称 · 眼睛高度（大人，厘米；小孩按比例；0 = 自动，同以前）","First person · eye height (adult, cm; a child's in proportion; 0 = automatic, as before)"),nil,nil,^int{return vr_oot_eye_cm();},^(int v){vr_oot_set_eye_cm(v);});
+  r.sliderMin=0;r.sliderMax=200;[rows addObject:r];}
+ [rows addObject:settings_row(settings_text("钻洞时视线降低","Crawl spaces: the eyes come down"),nil,nil,^int{return vr_oot_crawl();},^(int v){vr_oot_set_crawl(v);})];
+ [rows addObject:settings_row(settings_text("钻洞时手臂用游戏的爬行姿势","Crawl spaces: the arms take the game's crawl pose"),nil,nil,^int{return vr_oot_crawl_pose();},^(int v){vr_oot_set_crawl_pose(v);})];
+ {TOTKSettingRow *r=settings_row(settings_text("钻洞时的眼睛高度（厘米，0 = 游戏自己的）","Crawl eye height (cm, 0 = the game's own)"),nil,nil,^int{return vr_oot_crawl_cm();},^(int v){vr_oot_set_crawl_cm(v);});
+  r.sliderMin=0;r.sliderMax=50;[rows addObject:r];}
+ [rows addObject:settings_row(settings_text("第一人称 · 腿（往哪走就怎么迈步）","First person · legs (stepping the way you go)"),nil,nil,^int{return vr_oot_legs();},^(int v){vr_oot_set_legs(v);})];
+ [rows addObject:settings_row(settings_text("拿东西时的手指","Fingers on what a hand holds"),@[settings_text("游戏自己的握法","The game's own grip"),settings_text("跟着扳机和握把","Follow the trigger and grip")],@[@1,@0],
+  ^int{return vr_oot_held_grip();},^(int v){vr_oot_set_held_grip(v);})];
+ [rows addObject:settings_row(settings_text("外衣、手套、手镯跟着 VR 手臂","Tunics, gauntlets, the bracelet on the VR arms"),nil,nil,^int{return vr_oot_wear();},^(int v){vr_oot_set_wear(v);})];
+ [rows addObject:settings_row(settings_text("第一人称不画身上戴的（袋子、靴子、面具）","First person leaves out what he wears (bags, boots, masks)"),nil,nil,^int{return vr_oot_worn();},^(int v){vr_oot_set_worn(v);})];
  [rows addObject:settings_row(settings_text("左手模式（持剑手换左手）","Left-handed (the sword in the left hand)"),nil,nil,^int{return vr_oot_left_handed();},^(int v){vr_oot_set_left_handed(v);})];
  /* the sword's hits (user 2026-11-23: "只要 模型剑 碰到怪物 就算击中"; totk_vr.m vr_oot_blade) */
  [rows addObject:settings_row(settings_text("剑的命中","The sword's hits"),@[settings_text("剑刃挥到哪里就打中哪里","Where the blade goes"),settings_text("挥剑 = 按攻击键","A swing presses the attack button")],@[@1,@0],
@@ -266,13 +443,54 @@ static void settings_vr_rows(NSMutableArray<TOTKSettingRow *> *rows) {
   r.sliderMin=10;r.sliderMax=60;[rows addObject:r];}
  {TOTKSettingRow *r=settings_row(settings_text("挥剑 · 挥动距离（厘米）","A swing · how far (cm)"),nil,nil,^int{return vr_oot_swing_arc();},^(int v){vr_oot_set_swing_arc(v);});
   r.sliderMin=10;r.sliderMax=60;[rows addObject:r];}
+ settings_vr_gear_rows(rows);
+ /* the items held in the hands, first person (vr.md rows 63-67; games/oot/runtime/oot_vr_hand_items.h) */
+ [rows addObject:settings_row(settings_text("钩爪拿在手里（握把取出，扳机瞄准、松开发射）","Hookshot in the hand (grip takes it, trigger aims, let go fires)"),nil,nil,^int{return vr_oot_hookshot_hands();},^(int v){vr_oot_set_hookshot_hands(v);})];
+ [rows addObject:settings_row(settings_text("回旋镖拿在手里（握把取出，扳机瞄准、松开扔出）","Boomerang in the hand (grip takes it, trigger aims, let go throws)"),nil,nil,^int{return vr_oot_boomerang_hands();},^(int v){vr_oot_set_boomerang_hands(v);})];
+ [rows addObject:settings_row(settings_text("回旋镖 · 用什么瞄准","Boomerang · aim with"),@[settings_text("拿镖的手","The hand holding it"),settings_text("空着的手","The empty hand"),settings_text("头显","The headset")],@[@0,@1,@2],
+  ^int{return vr_oot_boomerang_throw();},^(int v){vr_oot_set_boomerang_throw(v);})];
+ [rows addObject:settings_row(settings_text("炸弹拿在手里（握把取出，扳机点火）","Bombs in the hands (grip takes one, trigger lights it)"),nil,nil,^int{return vr_oot_bomb_hands();},^(int v){vr_oot_set_bomb_hands(v);})];
+ [rows addObject:settings_row(settings_text("炸弹 · 怎么扔","Bombs · throwing"),@[settings_text("松开握把就扔","Let go of the grip"),settings_text("再握一次才扔","Squeeze again")],@[@0,@1],
+  ^int{return vr_oot_bomb_throw_mode();},^(int v){vr_oot_set_bomb_throw_mode(v);})];
+ {TOTKSettingRow *r=settings_row(settings_text("炸弹 · 扔的力度（%）","Bombs · throw strength (%)"),nil,nil,^int{return vr_oot_bomb_strength();},^(int v){vr_oot_set_bomb_strength(v);});
+  r.sliderMin=50;r.sliderMax=400;[rows addObject:r];}
+ [rows addObject:settings_row(settings_text("炸弹 · 隔空抓（张开手对着它，再握）","Bombs · pull from afar (open palm at it, then grip)"),nil,nil,^int{return vr_oot_bomb_pull();},^(int v){vr_oot_set_bomb_pull(v);})];
+ {TOTKSettingRow *r=settings_row(settings_text("炸弹 · 隔空抓的距离（分米）","Bombs · pull reach (dm)"),nil,nil,^int{return vr_oot_bomb_reach_dm();},^(int v){vr_oot_set_bomb_reach_dm(v);});
+  r.sliderMin=10;r.sliderMax=80;[rows addObject:r];}
+ {TOTKSettingRow *r=settings_row(settings_text("炸弹 · 隔空抓的角度（度）","Bombs · pull aim (degrees)"),nil,nil,^int{return vr_oot_bomb_cone();},^(int v){vr_oot_set_bomb_cone(v);});
+  r.sliderMin=3;r.sliderMax=45;[rows addObject:r];}
+ [rows addObject:settings_row(settings_text("炸弹 · 炸弹花（要哥隆手镯）","Bombs · Bomb Flowers (with the Goron's Bracelet)"),nil,nil,^int{return vr_oot_bomb_flowers();},^(int v){vr_oot_set_bomb_flowers(v);})];
+ [rows addObject:settings_row(settings_text("瓶子拿在手里（握把取出，扳机使用）","Bottles in the hand (grip takes it out, trigger uses it)"),nil,nil,^int{return vr_oot_bottle_hands();},^(int v){vr_oot_set_bottle_hands(v);})];
+ [rows addObject:settings_row(settings_text("德库木棒握把取出（松手收起）","Deku Stick taken by a grip (let go puts it away)"),nil,nil,^int{return vr_oot_stick_hands();},^(int v){vr_oot_set_stick_hands(v);})];
  /* hearts, magic and rupees on the back of the wrist, looked at as a watch (zeldaVR/gfx/oot_vr_wrist_draw.h) */
  [rows addObject:settings_row(settings_text("手腕面板（抬起手腕看心、魔力、卢比）","Wrist panel (hearts, magic, rupees on the wrist)"),nil,nil,^int{return vr_oot_wrist();},^(int v){vr_oot_set_wrist(v);})];
+ [rows addObject:settings_row(settings_text("手腕面板 · 大小","Wrist panel · size"),@[settings_text("小","Small"),settings_text("中","Medium"),settings_text("大","Large")],@[@0,@1,@2],
+  ^int{return vr_oot_wrist_size();},^(int v){vr_oot_set_wrist_size(v);})];
+ [rows addObject:settings_row(settings_text("手腕面板 · 哪只手腕","Wrist panel · which wrist"),@[settings_text("不拿剑的那只","The one without the sword"),settings_text("两只都行（看哪只就在哪只）","Either (the one looked at)")],@[@0,@1],
+  ^int{return vr_oot_wrist_any();},^(int v){vr_oot_set_wrist_any(v);})];
  /* the item wheel: what Link owns in a ring before the player, chosen with the right stick (zeldaVR/gfx/oot_vr_wheel_draw.h) */
  [rows addObject:settings_row(settings_text("道具轮盘（按住左摇杆 + A 打开，右摇杆选）","Item wheel (left stick pressed + A, right stick chooses)"),nil,nil,^int{return vr_oot_wheel();},^(int v){vr_oot_set_wheel(v);})];
- [rows addObject:settings_row(settings_text("对话、开门时的视角","Talks and doors"),@[settings_text("保持自己的眼睛","Keep my own eyes"),settings_text("用游戏的镜头","The game's camera")],@[@1,@0],
-  ^int{return vr_oot_events_eyes();},^(int v){vr_oot_set_events_eyes(v);})];
+ [rows addObject:settings_row(settings_text("道具轮盘 · 在哪里打开","Item wheel · where it opens"),@[settings_text("面前","Before the eyes"),settings_text("右手上方","Over the right hand")],@[@0,@1],
+  ^int{return vr_oot_wheel_hand();},^(int v){vr_oot_set_wheel_hand(v);})];
+ settings_vr_menu_rows(rows);    /* the VR menu in the headset, the big screen's drag: settings_vr_menu.h */
+ settings_vr_scene_rows(rows);   /* scenes (cutscenes, item gets, re-align) and the ocarina in the hands: settings_vr_scene.h */
  [rows addObject:settings_row(settings_text("瞄准准星（弹弓、弓）","Aim mark (slingshot, bow)"),nil,nil,^int{return vr_oot_reticle();},^(int v){vr_oot_set_reticle(v);})];
+ {TOTKSettingRow *r=settings_row(settings_text("瞄准准星的大小（%）","Aim mark size (%)"),nil,nil,^int{return vr_oot_reticle_size();},^(int v){vr_oot_set_reticle_size(v);});
+  r.sliderMin=40;r.sliderMax=300;[rows addObject:r];}
+ /* the bow and the slingshot in the two hands (zeldaVR/gfx/oot_vr_bow_ctl.h; off by default: the play players have now) */
+ [rows addObject:settings_row(settings_text("弓、弹弓 · 握把拿起和拿着（松手收起）","Bow, slingshot · a grip takes and holds it (letting go puts it away)"),nil,nil,^int{return vr_oot_bow_grip();},^(int v){vr_oot_set_bow_grip(v);})];
+ [rows addObject:settings_row(settings_text("弓、弹弓 · 用什么抓弦","Bow, slingshot · what grabs the string"),@[settings_text("扳机或握把","Trigger or grip"),settings_text("扳机","Trigger"),settings_text("握把","Grip"),settings_text("不抓弦（道具键拉弓发射，同以前）","No string (the item button draws and shoots, as before)")],@[@0,@1,@2,@3],
+  ^int{return vr_oot_string_input();},^(int v){vr_oot_set_string_input(v);})];
+ {TOTKSettingRow *r=settings_row(settings_text("弓的大小（%）","Bow size (%)"),nil,nil,^int{return vr_oot_bow_size();},^(int v){vr_oot_set_bow_size(v);});
+  r.sliderMin=80;r.sliderMax=200;[rows addObject:r];}
+ {TOTKSettingRow *r=settings_row(settings_text("火、冰、光之箭的效果（%）","Fire, ice and light arrow effects (%)"),nil,nil,^int{return vr_oot_arrow_fx();},^(int v){vr_oot_set_arrow_fx(v);});
+  r.sliderMin=0;r.sliderMax=100;[rows addObject:r];}
+ {TOTKSettingRow *r=settings_row(settings_text("HUD 面板的宽度（度）","HUD panel width (degrees)"),nil,nil,^int{return vr_oot_hud_deg();},^(int v){vr_oot_set_hud_deg(v);});
+  r.sliderMin=30;r.sliderMax=100;[rows addObject:r];}
+ {TOTKSettingRow *r=settings_row(settings_text("标题、菜单、过场屏幕的宽度（度）","Title, menu and cutscene screen width (degrees)"),nil,nil,^int{return vr_oot_screen_deg();},^(int v){vr_oot_set_screen_deg(v);});
+  r.sliderMin=60;r.sliderMax=160;[rows addObject:r];}
+ settings_vr_window_rows(rows);   /* the screens' shape: the curved screen or a window (settings_vr_window.h) */
+ [rows addObject:settings_row(settings_text("调试 · 在手柄位置画小方块","Debug · a mark at each controller"),nil,nil,^int{return vr_oot_hand_marks();},^(int v){vr_oot_set_hand_marks(v);})];
  /* the comfort ring: a dark ring that narrows the view while it moves in a way the head did not (first person) */
  {NSArray<NSString *> *causes=@[settings_text("舒适暗角 · 走动时","Comfort ring · while walking"),settings_text("舒适暗角 · 转身时","Comfort ring · while turning"),
    settings_text("舒适暗角 · 跳下、下落时","Comfort ring · in the air"),settings_text("舒适暗角 · 被游戏带着移动时","Comfort ring · when the game moves you")];
@@ -286,6 +504,15 @@ static void settings_vr_rows(NSMutableArray<TOTKSettingRow *> *rows) {
  [rows addObject:settings_row(settings_text("体感操作（挥剑、举盾、拉弓、手势）","Motion controls (swing, shield, bow, gestures)"),nil,nil,^int{return vr_motion();},^(int v){vr_set_motion(v);})];
  [rows addObject:settings_row(settings_text("转身方式","Turning"),@[settings_text("平滑","Smooth"),settings_text("分段（小）","Snap (small)"),settings_text("分段（中）","Snap (medium)"),settings_text("分段（大）","Snap (large)")],
   @[@0,@120,@200,@300],^int{return vr_snap_ms();},^(int v){vr_set_snap_ms(v);})];
+#if defined(GAME_OOT) && !TARGET_OS_IPHONE
+ [rows addObject:settings_row(settings_text("平滑转身的速度","Smooth turning speed"),@[settings_text("慢（每秒 60 度）","Slow (60 degrees a second)"),settings_text("中（每秒 120 度）","Medium (120 degrees a second)"),
+   settings_text("快（每秒 180 度）","Fast (180 degrees a second)"),settings_text("很快（每秒 240 度）","Very fast (240 degrees a second)")],@[@60,@120,@180,@240],
+  ^int{return vr_oot_turn_speed();},^(int v){vr_oot_set_turn_speed(v);})];
+ [rows addObject:settings_row(settings_text("第一人称 · 右摇杆上推 = 跳","First person · right stick up jumps"),nil,nil,^int{return vr_oot_stick_jump();},^(int v){vr_oot_set_stick_jump(v);})];
+ [rows addObject:settings_row(settings_text("第一人称 · 单击左摇杆 = 游戏的快速选择","First person · a left stick click opens the game's quick select"),nil,nil,^int{return vr_oot_quick_select();},^(int v){vr_oot_set_quick_select(v);})];
+ [rows addObject:settings_row(settings_text("第一人称 · 左摇杆往哪走","First person · the left stick walks"),@[settings_text("往头看的方向","Where the head looks"),settings_text("往身体朝的方向","Where the body faces")],@[@1,@0],
+  ^int{return vr_oot_move_head();},^(int v){vr_oot_set_move_head(v);})];
+#endif
  static const int sizes[][2]={{1344,1408},{1680,1760},{1920,2048},{2048,2208}};
  NSArray<NSString *> *names=@[settings_text("1344×1408（流畅，72 帧）","1344×1408 (smooth, 72 Hz)"),
   settings_text("1680×1760（推荐，72 帧）","1680×1760 (recommended, 72 Hz)"),
@@ -360,6 +587,46 @@ static void settings_oot_ocarina_rows(NSMutableArray<TOTKSettingRow *> *rows) {
   [rows addObject:r];
  }
 }
+/* The 模型选择 page (user 2026-12-04: "放在 设置里 新tab 叫 模型选择 点击选中 实时换"): the characters of the community mod OoT
+   Character Select (its code and data on the Launcher's Mods page), by the names its own menu shows: model-names.json in
+   the mods folder, which the Mods page's Apply writes from the mod's message file and picker graph
+   (games/oot/scripts/model_names.py): each slot's name and the number the mod's picker stores for it, which is not
+   the slot (number 1 is hidden; 2026-12-04, storing the slot asked for a model no file has and the swap stayed black).
+   Picking one closes the panel and swaps the field Link at once, through the mod's own swap (oot_model_select.h). */
+#include "oot_model_select.h"
+static void settings_show(int open);   /* settings_panel.h: the panel closes before the game gets the − menu */
+/* names[i] and the number its slot stores, numbers[i]; both empty unless the list holds as many numbers as names */
+#include "character_install.h"   /* 一键安装 on the 模型选择 page */
+#include "warp_page.h"   /* the 瞬移 page */
+static void settings_oot_model_list(NSArray<NSString *> **names, NSArray<NSNumber *> **numbers) {
+ *names=@[];*numbers=@[];
+ const char *mods=getenv("TOTK_ROMFS_MODS");
+ if(!mods||!*mods)return;
+ NSData *data=[NSData dataWithContentsOfFile:[@(mods) stringByAppendingPathComponent:@"model-names.json"]];
+ NSDictionary *json=data?[NSJSONSerialization JSONObjectWithData:data options:0 error:nil]:nil;
+ NSArray *n=[json isKindOfClass:NSDictionary.class]?json[@"names"]:nil, *v=[json isKindOfClass:NSDictionary.class]?json[@"numbers"]:nil;
+ if(![n isKindOfClass:NSArray.class]||![v isKindOfClass:NSArray.class]||n.count!=v.count)return;
+ for(NSUInteger i=0;i<n.count;i++)if(![n[i] isKindOfClass:NSString.class]||![v[i] isKindOfClass:NSNumber.class])return;
+ *names=n;*numbers=v;
+}
+static void settings_oot_model_rows(NSMutableArray<TOTKSettingRow *> *rows) {
+ NSArray<NSString *> *names;NSArray<NSNumber *> *numbers;settings_oot_model_list(&names,&numbers);
+ TOTKSettingRow *state=[TOTKSettingRow new];state.title=@"";state.fullWidthText=YES;
+ state.text=^NSString *{
+  const int now=oot_model_current();
+  if(now<0)return settings_oot_charsel_line();   /* character_install.h: what the install row's button does, or how it goes */
+  if(!names.count)return settings_text("没找到角色名单：到 Launcher 的“模组”页再“应用模组”一次（名单和编号读不出来时不给名单，免得选错）",
+                                      "No character list: apply the mods again on the Launcher's Mods page (no list when its names and numbers cannot be read)");
+  const NSUInteger slot=[numbers indexOfObject:@(now)];
+  NSString *who=slot!=NSNotFound?names[slot]:[NSString stringWithFormat:@"#%d",now];
+  return [NSString stringWithFormat:settings_text("现在是：%@（选一个角色，关掉设置后马上换上）","Now: %@ (pick a character: you become it as the panel closes)"),who];};
+ [rows addObject:state];
+ if(oot_model_current()<0){[rows addObject:settings_oot_charsel_row()];return;}   /* character_install.h */
+ if(!names.count)return;
+ [rows addObject:settings_row(settings_text("角色","Character"),names,numbers,
+  ^int{const int now=oot_model_current();return now<0?0:now;},
+  ^(int v){if(oot_model_pick(v)==0)settings_show(0);else settings_refresh_all();})];
+}
 static TOTKSettingRow *settings_oot_mic_row(void) {
  return settings_row(settings_text("麦克风吹陶笛（下次启动生效；游戏里也要开 Ocarina Mic Input）","Play the ocarina into the microphone (from the next start; also turn on the game's Ocarina Mic Input)"),nil,nil,
   ^int{return settings_oot_mic_on();},
@@ -369,22 +636,14 @@ static TOTKSettingRow *settings_oot_mic_row(void) {
 }
 #endif
 #if defined(GAME_OOT) && !TARGET_OS_IPHONE
-/* The upscaler at the end of the frame: the game's own network or MetalFX (oot_net_bypass.inc). Takes effect on the next frame. */
-extern int netbp_flag(void); extern void netbp_set_flag(int);
-static TOTKSettingRow *settings_oot_upscaler_row(void) {
- return settings_row(settings_text("放大方式","Upscaler"),@[settings_text("游戏自带","Game's own"),@"MetalFX"],@[@0,@1],
-  ^int{return netbp_flag();},^(int v){netbp_set_flag(v);settings_save_int("graphics-net-bypass.txt",v,"upscaler");});
-}
+/* The upscaler at the end of the frame is always MetalFX on the Mac (oot_net_bypass.inc: in place of the game's own network).
+   Not a setting any more (user 2026-12-08: "默认 metalfx， 去掉这行 不能调整了"); graphics-net-bypass.txt is no longer read.
+   OOT_NET_BYPASS=0 and "flag net_bypass 0" keep the game's network for a test. */
 #endif
 #if defined(GAME_OOT) && !TARGET_OS_IPHONE
-/* At a native resolution the game's end-of-frame network still runs, 1:1 (about 2 ms a frame with its two preparing
-   dispatches); "skip" copies the picture to the canvas instead (oot_net_bypass.inc, net_copy). Takes effect on the next
-   frame. Measured 2026-11-10 at native 1080p: 44 -> 48 fps. The user compares the two pictures here. */
-extern int netbp_copy_flag(void); extern void netbp_copy_set_flag(int);
-static TOTKSettingRow *settings_oot_net_copy_row(void) {
- return settings_row(settings_text("原生分辨率时的收尾网络","End-of-frame network at native resolution"),@[settings_text("运行（游戏原样）","Runs (as the game does)"),settings_text("跳过（更快，默认）","Skipped (faster, default)")],@[@0,@1],
-  ^int{return netbp_copy_flag();},^(int v){netbp_copy_set_flag(v);settings_save_int("graphics-net-copy.txt",v,"network at native resolution");});
-}
+/* The end-of-frame network at a native resolution is always skipped on the Mac (oot_net_bypass.inc, net_copy: the picture is
+   copied to the canvas; measured 2026-11-10 at native 1080p: 44 -> 48 fps). Not a setting any more (user 2026-12-08: "跳过是默认
+   这里去掉 不能修改"); graphics-net-copy.txt is no longer read. OOT_NET_COPY=0 and "flag net_copy 0" keep the network for a test. */
 /* The game's own quality profile: told it is docked or handheld (runtime/services.c). Handheld draws less vegetation
    (grass 500 threadgroups a draw against 1,231 docked); measured 2026-11-10 at native 1080p, switched in one game (n90i):
    44 -> 52 fps. In force at once (the game gets the "operation mode changed" notification a Switch sends when it is taken
@@ -468,8 +727,7 @@ static NSArray<TOTKSettingRow *> *settings_rows(void) {
  [rows addObject:settings_row(settings_text("补帧（MetalFX）","Frame interpolation (MetalFX)"),
   @[settings_on_off(0),@"30+30",@"40+40",@"50+50",@"60+60",settings_text("不限帧","Unlimited")],
   @[@(MFX_OFF),@(MFX_30),@(MFX_40),@(MFX_50),@(MFX_60),@(MFX_MAX)],
-  ^int{return mfx_requested();},^(int v){dm_gfx_set_flag("mfx_interp",v);if(v!=MFX_OFF)nvn_fps_lock_set(0);settings_save_frame();
-   if(v!=MFX_OFF&&front_hdr_enabled())runtime_front_hdr_set(0);})];   /* interpolated frames are SDR: HDR goes off (PR #1129) */
+  ^int{return mfx_requested();},^(int v){dm_gfx_set_flag("mfx_interp",v);if(v!=MFX_OFF)nvn_fps_lock_set(0);settings_save_frame();})];   /* HDR stays as it is: MetalFX makes HDR frames then (totk_mfx.m) */
  int modes=runtime_output_modes();
  NSMutableArray<NSString *> *res=[NSMutableArray array];NSMutableArray<NSNumber *> *resModes=[NSMutableArray array];
  static const int order[]={OUTPUT_MODE_720P,OUTPUT_MODE_720P_METALFX,OUTPUT_MODE_OFF,OUTPUT_MODE_METALFX,OUTPUT_MODE_NATIVE,OUTPUT_MODE_NATIVE_METALFX,OUTPUT_MODE_NATIVE_4K,OUTPUT_MODE_NATIVE_5K,
@@ -488,7 +746,9 @@ static NSArray<TOTKSettingRow *> *settings_rows(void) {
  NSString *resolution=settings_text("分辨率","Resolution");
 #if   defined(GAME_OOT) && !TARGET_OS_IPHONE
  (void)resolution;   /* every resolution setting of this game is on this page (user 2026-11-09) */
- [rows addObject:settings_oot_output_row()];[rows addObject:settings_oot_upscaler_row()];[rows addObject:settings_oot_net_copy_row()];[rows addObject:settings_oot_profile_row()];
+ {TOTKSettingRow *pick=settings_oot_output_row();pick.enabled=^BOOL{return !settingsWindowRes;};[rows addObject:pick];}   /* 自适应窗口分辨率 on: the window decides */
+ [rows addObject:settings_row(settings_text("自适应窗口分辨率","Resolution follows the window"),nil,nil,^int{return settingsWindowRes;},^(int v){settings_window_res_set(v);})];
+ [rows addObject:settings_oot_profile_row()];
 #else
  if(res.count<2)[rows addObject:settings_fixed(resolution,@"1080p")];
  else [rows addObject:settings_row(resolution,res,resModes,
@@ -507,7 +767,11 @@ static NSArray<TOTKSettingRow *> *settings_rows(void) {
     float now=runtime_aspect_ratio();for(NSUInteger i=0;i<ratios.count;i++)if(aspect_near(now,ratios[i].doubleValue))return (int)i;return -1;},
    ^(int v){float r=ratios[(NSUInteger)v].floatValue;settingsPendingAspect=0;if(runtime_aspect_set_ratio(r)){
     runtime_front_resize_aspect(r);char word[32];snprintf(word,sizeof word,"%.8g",r);runtime_setting_save("graphics-aspect.txt",word,"aspect ratio");
-   }})];}
+   }})];
+#if defined(GAME_OOT) && !TARGET_OS_IPHONE
+  rows.lastObject.enabled=^BOOL{return !settingsWindowRes;};   /* 自适应窗口分辨率 on: the window's shape */
+#endif
+  }
  NSUInteger display=rows.count;
  /* Input */
  TOTKSettingRow *pad=settings_row(settings_text("手柄类型","Controller type"),@[settings_pad_auto_text(),@"Xbox",@"PlayStation",@"Switch"],
@@ -551,6 +815,10 @@ static NSArray<TOTKSettingRow *> *settings_rows(void) {
  [rows addObject:settings_aniso_row()];
  [rows addObjectsFromArray:settings_effect_rows()];
  for(NSUInteger i=0;i<rows.count;i++)rows[i].page=i<display?SETTINGS_PAGE_DISPLAY:i<input?SETTINGS_PAGE_INPUT:i<users?SETTINGS_PAGE_USERS:SETTINGS_PAGE_EFFECTS;
+#if SETTINGS_HAS_MODELS
+ {NSUInteger models=rows.count;settings_oot_model_rows(rows);for(NSUInteger i=models;i<rows.count;i++)rows[i].page=SETTINGS_PAGE_MODELS;}
+ {NSUInteger travel=rows.count;settings_warp_rows(rows);for(NSUInteger i=travel;i<rows.count;i++)rows[i].page=SETTINGS_PAGE_TRAVEL;}
+#endif
 #if SETTINGS_HAS_OCARINA
  {NSUInteger ocarina=rows.count;settings_oot_ocarina_rows(rows);for(NSUInteger i=ocarina;i<rows.count;i++)rows[i].page=SETTINGS_PAGE_OCARINA;}
 #endif
