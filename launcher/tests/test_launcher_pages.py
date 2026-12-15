@@ -256,17 +256,17 @@ class Pages(unittest.TestCase):
         self.assertNotIn('model.buildFor = ', home)
 
     def test_a_case_s_picture_is_the_square_s_middle_80_percent(self):
-        # user 2026-11-19: "裁剪成 正方形 然后 中间80% 显示在封面上" (replacing 2026-11-17's cut round the title by
-        # Vision; "改成 90%"): the square picture drawn 1 / 0.9 x the insert's height, centred, so the insert shows its middle 90%
-        # (the front moved to CoverArt.swift's CoverFront 2026-11-19, shared with the iPhone / iPad Launcher)
+        # The flat case fits the whole picture inside the insert, centred, in its own proportions (a square app icon
+        # and a portrait box cover). The older crop drew a square 1 / 0.9 times the insert's height and kept the
+        # middle, which cut the title off both sides.
         home = (MAC / 'Sources/MNGBuilder/HomePage.swift').read_text()
-        self.assertIn('CoverFront(game: game, picture: art?.picture, picturePath: art?.path, '
-                      'center: Self.coverCenter(game, art?.path))', home)
+        self.assertIn('CoverFront(game: game, picture: art?.picture, picturePath: art?.path, backdrop: art?.backdrop,\n'
+                      '                           center: Self.coverCenter(game, art?.path))', home)
         art = (MAC / 'Sources/MNGBuilder/CoverArt.swift').read_text()
-        self.assertIn('var center: CGFloat = 0.5', art)   # the middle (an app's icon is square)
-        self.assertIn('static var margin: CGFloat { 1 / 0.9 }', art)
+        self.assertIn('var center: CGFloat = 0.5', art)   # an add-on's crop still uses the middle
+        self.assertIn('static var margin: CGFloat { 1 / 0.9 }', art)   # the add-on's drawing still crops
         # flat: no picture in 3D in the open-source Launcher (user 2026-12-01: "开源版本 没有 3d效果 盒子用平的")
-        self.assertIn('CroppedPicture(picture: picture, center: center, margin: Self.margin)', art)
+        self.assertIn('Image(platformImage: picture).resizable().scaledToFit()', art)
         for part in ('VNRecognizeTextRequest()', 'VNGenerateAttentionBasedSaliencyImageRequest()', 'crops.center'):
             self.assertNotIn(part, art)
         # the case's picture is its GameTDB cover downloaded on the player's Mac (user 2026-12-02: "用 网上找图的 开源方案"

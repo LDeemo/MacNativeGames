@@ -276,7 +276,8 @@ struct GameCard: View {
     /// front itself is CoverArt.swift's CoverFront, shared with the iPhone / iPad Launcher.
     private var coverBody: some View {
         let art = art
-        return CoverFront(game: game, picture: art?.picture, picturePath: art?.path, center: Self.coverCenter(game, art?.path)) {
+        return CoverFront(game: game, picture: art?.picture, picturePath: art?.path, backdrop: art?.backdrop,
+                           center: Self.coverCenter(game, art?.path)) {
             ZStack {
                 if loading {
                     ProgressView().controlSize(.small).tint(.white)

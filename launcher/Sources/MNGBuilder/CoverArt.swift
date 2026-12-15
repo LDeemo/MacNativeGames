@@ -165,7 +165,10 @@ struct CoverFront<Empty: View>: View {
     let game: String
     let picture: PlatformImage?
     let picturePath: String?
-    /// Where across the picture the front is cut, 0 left ... 1 right (the middle by default).
+    /// A blurred copy of the picture, filling the insert behind a picture that does not cover it (CoverImages.backdrop).
+    var backdrop: PlatformImage? = nil
+    /// Where across the picture the front is cut, 0 left ... 1 right (the middle by default). An add-on still crops;
+    /// the flat picture is fitted whole, so this only places an add-on's drawing.
     var center: CGFloat = 0.5
     @ViewBuilder let empty: Empty
 
@@ -189,8 +192,8 @@ struct CoverFront<Empty: View>: View {
         .clipped()
     }
 
-    /// The insert under the band: the picture alone, filling the whole tall rectangle (user 2026-11-19: "去掉 这个 只显示
-    /// 图片，不用 正方形了 用 长方形": no name nor blurred ground under it; the name is written under the middle case).
+    /// The insert under the band: the whole picture, in its own proportions, centred. The name is written under the
+    /// middle case, not on the insert.
     private var art: some View {
         ZStack {
             if let picture, let picturePath {
@@ -204,8 +207,18 @@ struct CoverFront<Empty: View>: View {
                             drawn   // the add-on's (CoverAddOn.swift)
                         } else {
                             // flat: the open-source Launcher draws no picture in 3D (user 2026-12-01: "开源版本 没有 3d效果
-                            // 盒子用平的")
-                            CroppedPicture(picture: picture, center: center, margin: Self.margin)
+                            // 盒子用平的"). The picture keeps its own proportions and sits wholly inside the insert,
+                            // centred. A square app icon drawn taller than the insert (the old middle-90% crop) cut the
+                            // title off both sides; a portrait box cover is only a little narrower than the insert, so
+                            // the same fit leaves a thin margin. The blurred copy fills what the picture does not cover.
+                            ZStack {
+                                if let backdrop {
+                                    Image(platformImage: backdrop).resizable().scaledToFill()
+                                }
+                                Image(platformImage: picture).resizable().scaledToFit()
+                            }
+                            .frame(width: w, height: tall)
+                            .clipped()
                         }
                     }
                     .frame(width: w, height: tall)
