@@ -308,7 +308,7 @@ void runtime_guest_resident(uint64_t *resident,uint64_t *dirty,uint64_t *compres
 }
 static void host_diag_init(void) { fprintf(stderr,"[totk] native diagnostics initialized\n"); }
 static void host_oe_init(void) { fprintf(stderr,"[totk] application environment: local macOS process\n"); }
-#if defined(GAME_BOTW) || defined(GAME_DKB)
+#if defined(GAME_BOTW) || defined(GAME_DKB) || defined(GAME_BOTW2)
 void runtime_aoc_announce(void); int runtime_aoc_count(void); int runtime_aoc_list(int *out,int offset,int count);   /* aoc_romfs.c */
 static void host_aoc_init(void) { runtime_aoc_announce(); }   /* aoc_romfs.c: the DLC volumes (botw.md) */
 static int host_aoc_count(void) { return runtime_aoc_count(); }
@@ -336,7 +336,13 @@ static void cpu_boost(int mode) { if(mode<0||mode>2)runtime_fail("unknown CPU bo
 /* TOTK_OPERATION_MODE=handheld reports the Switch handheld mode (oe OperationMode 0, PerformanceMode Normal 0) instead of
    docked (1, Boost 1): the game then uses its own handheld settings (1280x720 output, lower internal resolution), which
    Nintendo made for half the docked GPU clock. Read once; any other value stops the start. */
-static int handheld_mode(void) {static int v=-1;if(v<0){const char *e=getenv("TOTK_OPERATION_MODE");int h;if(!e||!strcmp(e,"docked"))h=0;else if(!strcmp(e,"handheld"))h=1;else runtime_fail("TOTK_OPERATION_MODE must be docked or handheld");
+static int handheld_mode(void) {static int v=-1;if(v<0){const char *e=getenv("TOTK_OPERATION_MODE");int h;
+#ifdef GAME_SPLR
+ if(!e||!strcmp(e,"handheld"))h=1;else if(!strcmp(e,"docked"))h=0;
+#else
+ if(!e||!strcmp(e,"docked"))h=0;else if(!strcmp(e,"handheld"))h=1;
+#endif
+ else runtime_fail("TOTK_OPERATION_MODE must be docked or handheld");
  fprintf(stderr,"[totk] operation mode reported to the game: %s\n",h?"handheld (performance normal)":"docked (performance boost)");v=h;}return v;}
 int runtime_handheld_mode(void){return handheld_mode();}   /* runtime/input.c: the pad is the handheld controller then */
 static int operation_mode(void) {return handheld_mode()?0:1;}

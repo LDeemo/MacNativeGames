@@ -832,7 +832,7 @@ static void crash(int num,siginfo_t *info,void *context) {
   if(r<29&&mach_vm_read_overwrite(mach_task_self(),u->uc_mcontext->__ss.__x[r]+(uint64_t)off,8,(uintptr_t)&hp,&got)==KERN_SUCCESS&&got==8&&mach_vm_read_overwrite(mach_task_self(),hp,sizeof(hh),(uintptr_t)hh,&got)==KERN_SUCCESS&&got==sizeof(hh)&&hh[5]==hp&&hh[6]<0x40000000ULL){
    int fd=open(dp,O_WRONLY|O_CREAT|O_TRUNC,0644);if(fd>=0){uint64_t done=0;static char buf[65536];while(done<hh[6]){uint64_t n=hh[6]-done;if(n>sizeof buf)n=sizeof buf;
     if(mach_vm_read_overwrite(mach_task_self(),hp+done,n,(uintptr_t)buf,&got)!=KERN_SUCCESS||got!=n)break;if(write(fd,buf,(size_t)n)!=(ssize_t)n)break;done+=n;}close(fd);signal_hex("heapdump bytes=",done);}}}}
- mng_exit_signal(128 + num, "exit-crash", "a crash: the report above");
+ crash_put_memory(context); mng_exit_signal(128 + num, "exit-crash", "a crash: the report above");
 }
 static void *probe_thread(void *unused) {
  (void)unused;runtime_thread_init();
@@ -914,7 +914,7 @@ static void boot(void) {
 #include <execinfo.h>
 static void abort_report(int num) {
  (void)num;crash_log_begin("abort");void *frames[64];int n=backtrace(frames,64);write(2,"[totk] host abort, call stack:\n",31);backtrace_symbols_fd(frames,n,2);
- signal(SIGABRT,SIG_DFL);raise(SIGABRT);
+ crash_log_end();signal(SIGABRT,SIG_DFL);raise(SIGABRT);
 }
 int main(int argc,char **argv) {
  need(argc==3,"usage: totk-native rewritten-dir probe|boot");
@@ -1240,7 +1240,7 @@ static void crash(int num,siginfo_t *info,void *context) {
   if(r<29&&mach_vm_read_overwrite(mach_task_self(),u->uc_mcontext->__ss.__x[r]+(uint64_t)off,8,(uintptr_t)&hp,&got)==KERN_SUCCESS&&got==8&&mach_vm_read_overwrite(mach_task_self(),hp,sizeof(hh),(uintptr_t)hh,&got)==KERN_SUCCESS&&got==sizeof(hh)&&hh[5]==hp&&hh[6]<0x40000000ULL){
    int fd=open(dp,O_WRONLY|O_CREAT|O_TRUNC,0644);if(fd>=0){uint64_t done=0;static char buf[65536];while(done<hh[6]){uint64_t n=hh[6]-done;if(n>sizeof buf)n=sizeof buf;
     if(mach_vm_read_overwrite(mach_task_self(),hp+done,n,(uintptr_t)buf,&got)!=KERN_SUCCESS||got!=n)break;if(write(fd,buf,(size_t)n)!=(ssize_t)n)break;done+=n;}close(fd);signal_hex("heapdump bytes=",done);}}}}
- mng_exit_signal(128 + num, "exit-crash", "a crash: the report above");
+ crash_put_memory(context); mng_exit_signal(128 + num, "exit-crash", "a crash: the report above");
 }
 static void *probe_thread(void *unused) {
  (void)unused;runtime_thread_init();
@@ -1306,7 +1306,7 @@ static void boot(void) {
 #include <execinfo.h>
 static void abort_report(int num) {
  (void)num;crash_log_begin("abort");void *frames[64];int n=backtrace(frames,64);write(2,"[totk] host abort, call stack:\n",31);backtrace_symbols_fd(frames,n,2);
- signal(SIGABRT,SIG_DFL);raise(SIGABRT);
+ crash_log_end();signal(SIGABRT,SIG_DFL);raise(SIGABRT);
 }
 int main(int argc,char **argv) {
  need(argc==3,"usage: totk-native rewritten-dir probe|boot");
@@ -1641,7 +1641,7 @@ static void crash(int num,siginfo_t *info,void *context) {
   if(r<29&&mach_vm_read_overwrite(mach_task_self(),u->uc_mcontext->__ss.__x[r]+(uint64_t)off,8,(uintptr_t)&hp,&got)==KERN_SUCCESS&&got==8&&mach_vm_read_overwrite(mach_task_self(),hp,sizeof(hh),(uintptr_t)hh,&got)==KERN_SUCCESS&&got==sizeof(hh)&&hh[5]==hp&&hh[6]<0x40000000ULL){
    int fd=open(dp,O_WRONLY|O_CREAT|O_TRUNC,0644);if(fd>=0){uint64_t done=0;static char buf[65536];while(done<hh[6]){uint64_t n=hh[6]-done;if(n>sizeof buf)n=sizeof buf;
     if(mach_vm_read_overwrite(mach_task_self(),hp+done,n,(uintptr_t)buf,&got)!=KERN_SUCCESS||got!=n)break;if(write(fd,buf,(size_t)n)!=(ssize_t)n)break;done+=n;}close(fd);signal_hex("heapdump bytes=",done);}}}}
- mng_exit_signal(128 + num, "exit-crash", "a crash: the report above");
+ crash_put_memory(context); mng_exit_signal(128 + num, "exit-crash", "a crash: the report above");
 }
 static void *probe_thread(void *unused) {
  (void)unused;runtime_thread_init();
@@ -1710,7 +1710,7 @@ static void boot(void) {
 #include <execinfo.h>
 static void abort_report(int num) {
  (void)num;crash_log_begin("abort");void *frames[64];int n=backtrace(frames,64);write(2,"[totk] host abort, call stack:\n",31);backtrace_symbols_fd(frames,n,2);
- signal(SIGABRT,SIG_DFL);raise(SIGABRT);
+ crash_log_end();signal(SIGABRT,SIG_DFL);raise(SIGABRT);
 }
 int main(int argc,char **argv) {
 #if defined(GAME_DAVE)   /* Dave the Diver (#2545): Ori plus these lines */
@@ -2015,7 +2015,7 @@ static void crash(int num,siginfo_t *info,void *context) {
   if(r<29&&mach_vm_read_overwrite(mach_task_self(),u->uc_mcontext->__ss.__x[r]+(uint64_t)off,8,(uintptr_t)&hp,&got)==KERN_SUCCESS&&got==8&&mach_vm_read_overwrite(mach_task_self(),hp,sizeof(hh),(uintptr_t)hh,&got)==KERN_SUCCESS&&got==sizeof(hh)&&hh[5]==hp&&hh[6]<0x40000000ULL){
    int fd=open(dp,O_WRONLY|O_CREAT|O_TRUNC,0644);if(fd>=0){uint64_t done=0;static char buf[65536];while(done<hh[6]){uint64_t n=hh[6]-done;if(n>sizeof buf)n=sizeof buf;
     if(mach_vm_read_overwrite(mach_task_self(),hp+done,n,(uintptr_t)buf,&got)!=KERN_SUCCESS||got!=n)break;if(write(fd,buf,(size_t)n)!=(ssize_t)n)break;done+=n;}close(fd);signal_hex("heapdump bytes=",done);}}}}
- mng_exit_signal(128 + num, "exit-crash", "a crash: the report above");
+ crash_put_memory(context); mng_exit_signal(128 + num, "exit-crash", "a crash: the report above");
 }
 static void *probe_thread(void *unused) {
  (void)unused;runtime_thread_init();
@@ -2067,7 +2067,7 @@ static void boot(void) {
 #include <execinfo.h>
 static void abort_report(int num) {
  (void)num;crash_log_begin("abort");void *frames[64];int n=backtrace(frames,64);write(2,"[tomodachi] host abort, call stack:\n",sizeof("[tomodachi] host abort, call stack:\n")-1);backtrace_symbols_fd(frames,n,2);
- signal(SIGABRT,SIG_DFL);raise(SIGABRT);
+ crash_log_end();signal(SIGABRT,SIG_DFL);raise(SIGABRT);
 }
 int main(int argc,char **argv) {
  char *app_arguments[4];
@@ -2348,7 +2348,7 @@ static void crash(int num,siginfo_t *info,void *context) {
   if(r<29&&mach_vm_read_overwrite(mach_task_self(),u->uc_mcontext->__ss.__x[r]+(uint64_t)off,8,(uintptr_t)&hp,&got)==KERN_SUCCESS&&got==8&&mach_vm_read_overwrite(mach_task_self(),hp,sizeof(hh),(uintptr_t)hh,&got)==KERN_SUCCESS&&got==sizeof(hh)&&hh[5]==hp&&hh[6]<0x40000000ULL){
    int fd=open(dp,O_WRONLY|O_CREAT|O_TRUNC,0644);if(fd>=0){uint64_t done=0;static char buf[65536];while(done<hh[6]){uint64_t n=hh[6]-done;if(n>sizeof buf)n=sizeof buf;
     if(mach_vm_read_overwrite(mach_task_self(),hp+done,n,(uintptr_t)buf,&got)!=KERN_SUCCESS||got!=n)break;if(write(fd,buf,(size_t)n)!=(ssize_t)n)break;done+=n;}close(fd);signal_hex("heapdump bytes=",done);}}}}
- mng_exit_signal(128 + num, "exit-crash", "a crash: the report above");
+ crash_put_memory(context); mng_exit_signal(128 + num, "exit-crash", "a crash: the report above");
 }
 static void *probe_thread(void *unused) {
  (void)unused;runtime_thread_init();
@@ -2404,7 +2404,7 @@ static void boot(void) {
 #include <execinfo.h>
 static void abort_report(int num) {
  (void)num;crash_log_begin("abort");void *frames[64];int n=backtrace(frames,64);write(2,"[totk] host abort, call stack:\n",31);backtrace_symbols_fd(frames,n,2);
- signal(SIGABRT,SIG_DFL);raise(SIGABRT);
+ crash_log_end();signal(SIGABRT,SIG_DFL);raise(SIGABRT);
 }
 int main(int argc,char **argv) {
  need(argc==3,"usage: totk-native rewritten-dir probe|boot");
@@ -2781,7 +2781,7 @@ static void crash(int num,siginfo_t *info,void *context) {
   if(r<29&&mach_vm_read_overwrite(mach_task_self(),u->uc_mcontext->__ss.__x[r]+(uint64_t)off,8,(uintptr_t)&hp,&got)==KERN_SUCCESS&&got==8&&mach_vm_read_overwrite(mach_task_self(),hp,sizeof(hh),(uintptr_t)hh,&got)==KERN_SUCCESS&&got==sizeof(hh)&&hh[5]==hp&&hh[6]<0x40000000ULL){
    int fd=open(dp,O_WRONLY|O_CREAT|O_TRUNC,0644);if(fd>=0){uint64_t done=0;static char buf[65536];while(done<hh[6]){uint64_t n=hh[6]-done;if(n>sizeof buf)n=sizeof buf;
     if(mach_vm_read_overwrite(mach_task_self(),hp+done,n,(uintptr_t)buf,&got)!=KERN_SUCCESS||got!=n)break;if(write(fd,buf,(size_t)n)!=(ssize_t)n)break;done+=n;}close(fd);signal_hex("heapdump bytes=",done);}}}}
- mng_exit_signal(128 + num, "exit-crash", "a crash: the report above");
+ crash_put_memory(context); mng_exit_signal(128 + num, "exit-crash", "a crash: the report above");
 }
 static void *probe_thread(void *unused) {
  (void)unused;runtime_thread_init();
@@ -2863,7 +2863,7 @@ static void boot(void) {
 #include <execinfo.h>
 static void abort_report(int num) {
  (void)num;crash_log_begin("abort");void *frames[64];int n=backtrace(frames,64);write(2,"[totk] host abort, call stack:\n",31);backtrace_symbols_fd(frames,n,2);
- signal(SIGABRT,SIG_DFL);raise(SIGABRT);
+ crash_log_end();signal(SIGABRT,SIG_DFL);raise(SIGABRT);
 }
 int main(int argc,char **argv) {
  need(argc==3,"usage: totk-native rewritten-dir probe|boot");
@@ -3145,7 +3145,7 @@ static void crash(int num,siginfo_t *info,void *context) {
   if(r<29&&mach_vm_read_overwrite(mach_task_self(),u->uc_mcontext->__ss.__x[r]+(uint64_t)off,8,(uintptr_t)&hp,&got)==KERN_SUCCESS&&got==8&&mach_vm_read_overwrite(mach_task_self(),hp,sizeof(hh),(uintptr_t)hh,&got)==KERN_SUCCESS&&got==sizeof(hh)&&hh[5]==hp&&hh[6]<0x40000000ULL){
    int fd=open(dp,O_WRONLY|O_CREAT|O_TRUNC,0644);if(fd>=0){uint64_t done=0;static char buf[65536];while(done<hh[6]){uint64_t n=hh[6]-done;if(n>sizeof buf)n=sizeof buf;
     if(mach_vm_read_overwrite(mach_task_self(),hp+done,n,(uintptr_t)buf,&got)!=KERN_SUCCESS||got!=n)break;if(write(fd,buf,(size_t)n)!=(ssize_t)n)break;done+=n;}close(fd);signal_hex("heapdump bytes=",done);}}}}
- mng_exit_signal(128 + num, "exit-crash", "a crash: the report above");
+ crash_put_memory(context); mng_exit_signal(128 + num, "exit-crash", "a crash: the report above");
 }
 static void *probe_thread(void *unused) {
  (void)unused;runtime_thread_init();
@@ -3195,7 +3195,7 @@ static void boot(void) {
 #include <execinfo.h>
 static void abort_report(int num) {
  (void)num;crash_log_begin("abort");void *frames[64];int n=backtrace(frames,64);write(2,"[totk] host abort, call stack:\n",31);backtrace_symbols_fd(frames,n,2);
- signal(SIGABRT,SIG_DFL);raise(SIGABRT);
+ crash_log_end();signal(SIGABRT,SIG_DFL);raise(SIGABRT);
 }
 int main(int argc,char **argv) {
  need(argc==3,"usage: totk-native rewritten-dir probe|boot");
@@ -3482,7 +3482,7 @@ static void crash(int num,siginfo_t *info,void *context) {
   if(r<29&&mach_vm_read_overwrite(mach_task_self(),u->uc_mcontext->__ss.__x[r]+(uint64_t)off,8,(uintptr_t)&hp,&got)==KERN_SUCCESS&&got==8&&mach_vm_read_overwrite(mach_task_self(),hp,sizeof(hh),(uintptr_t)hh,&got)==KERN_SUCCESS&&got==sizeof(hh)&&hh[5]==hp&&hh[6]<0x40000000ULL){
    int fd=open(dp,O_WRONLY|O_CREAT|O_TRUNC,0644);if(fd>=0){uint64_t done=0;static char buf[65536];while(done<hh[6]){uint64_t n=hh[6]-done;if(n>sizeof buf)n=sizeof buf;
     if(mach_vm_read_overwrite(mach_task_self(),hp+done,n,(uintptr_t)buf,&got)!=KERN_SUCCESS||got!=n)break;if(write(fd,buf,(size_t)n)!=(ssize_t)n)break;done+=n;}close(fd);signal_hex("heapdump bytes=",done);}}}}
- mng_exit_signal(128 + num, "exit-crash", "a crash: the report above");
+ crash_put_memory(context); mng_exit_signal(128 + num, "exit-crash", "a crash: the report above");
 }
 static void *probe_thread(void *unused) {
  (void)unused;runtime_thread_init();
@@ -3532,7 +3532,7 @@ static void boot(void) {
 #include <execinfo.h>
 static void abort_report(int num) {
  (void)num;crash_log_begin("abort");void *frames[64];int n=backtrace(frames,64);write(2,"[totk] host abort, call stack:\n",31);backtrace_symbols_fd(frames,n,2);
- signal(SIGABRT,SIG_DFL);raise(SIGABRT);
+ crash_log_end();signal(SIGABRT,SIG_DFL);raise(SIGABRT);
 }
 int main(int argc,char **argv) {
  need(argc==3,"usage: totk-native rewritten-dir probe|boot");
@@ -3815,7 +3815,7 @@ static void crash(int num,siginfo_t *info,void *context) {
   if(r<29&&mach_vm_read_overwrite(mach_task_self(),u->uc_mcontext->__ss.__x[r]+(uint64_t)off,8,(uintptr_t)&hp,&got)==KERN_SUCCESS&&got==8&&mach_vm_read_overwrite(mach_task_self(),hp,sizeof(hh),(uintptr_t)hh,&got)==KERN_SUCCESS&&got==sizeof(hh)&&hh[5]==hp&&hh[6]<0x40000000ULL){
    int fd=open(dp,O_WRONLY|O_CREAT|O_TRUNC,0644);if(fd>=0){uint64_t done=0;static char buf[65536];while(done<hh[6]){uint64_t n=hh[6]-done;if(n>sizeof buf)n=sizeof buf;
     if(mach_vm_read_overwrite(mach_task_self(),hp+done,n,(uintptr_t)buf,&got)!=KERN_SUCCESS||got!=n)break;if(write(fd,buf,(size_t)n)!=(ssize_t)n)break;done+=n;}close(fd);signal_hex("heapdump bytes=",done);}}}}
- mng_exit_signal(128 + num, "exit-crash", "a crash: the report above");
+ crash_put_memory(context); mng_exit_signal(128 + num, "exit-crash", "a crash: the report above");
 }
 static void *probe_thread(void *unused) {
  (void)unused;runtime_thread_init();
@@ -3862,7 +3862,7 @@ static void boot(void) {
 #include <execinfo.h>
 static void abort_report(int num) {
  (void)num;crash_log_begin("abort");void *frames[64];int n=backtrace(frames,64);write(2,"[psv] host abort, call stack:\n",31);backtrace_symbols_fd(frames,n,2);
- signal(SIGABRT,SIG_DFL);raise(SIGABRT);
+ crash_log_end();signal(SIGABRT,SIG_DFL);raise(SIGABRT);
 }
 int main(int argc,char **argv) {
  need(argc==3,"usage: psv-native rewritten-dir probe|boot");
@@ -4169,7 +4169,7 @@ static void crash(int num,siginfo_t *info,void *context) {
   if(r<29&&mach_vm_read_overwrite(mach_task_self(),u->uc_mcontext->__ss.__x[r]+(uint64_t)off,8,(uintptr_t)&hp,&got)==KERN_SUCCESS&&got==8&&mach_vm_read_overwrite(mach_task_self(),hp,sizeof(hh),(uintptr_t)hh,&got)==KERN_SUCCESS&&got==sizeof(hh)&&hh[5]==hp&&hh[6]<0x40000000ULL){
    int fd=open(dp,O_WRONLY|O_CREAT|O_TRUNC,0644);if(fd>=0){uint64_t done=0;static char buf[65536];while(done<hh[6]){uint64_t n=hh[6]-done;if(n>sizeof buf)n=sizeof buf;
     if(mach_vm_read_overwrite(mach_task_self(),hp+done,n,(uintptr_t)buf,&got)!=KERN_SUCCESS||got!=n)break;if(write(fd,buf,(size_t)n)!=(ssize_t)n)break;done+=n;}close(fd);signal_hex("heapdump bytes=",done);}}}}
- mng_exit_signal(128 + num, "exit-crash", "a crash: the report above");
+ crash_put_memory(context); mng_exit_signal(128 + num, "exit-crash", "a crash: the report above");
 }
 static void *probe_thread(void *unused) {
  (void)unused;runtime_thread_init();
@@ -4252,7 +4252,7 @@ static void module_finis(void) { runtime_fail("guest exited: module finalizers n
 #include <mach-o/dyld.h>
 static void abort_report(int num) {
  (void)num;crash_log_begin("abort");void *frames[64];int n=backtrace(frames,64);write(2,"[totk] host abort, call stack:\n",31);backtrace_symbols_fd(frames,n,2);
- signal(SIGABRT,SIG_DFL);raise(SIGABRT);
+ crash_log_end();signal(SIGABRT,SIG_DFL);raise(SIGABRT);
 }
 int main(int argc,char **argv) {
  setenv("MTL_ERROR_MODE","ignore",0);   /* PLA: Metal descriptor errors return nil instead of aborting; pso_get logs them */
@@ -4611,7 +4611,7 @@ static void crash(int num,siginfo_t *info,void *context) {
   if(r<29&&mach_vm_read_overwrite(mach_task_self(),u->uc_mcontext->__ss.__x[r]+(uint64_t)off,8,(uintptr_t)&hp,&got)==KERN_SUCCESS&&got==8&&mach_vm_read_overwrite(mach_task_self(),hp,sizeof(hh),(uintptr_t)hh,&got)==KERN_SUCCESS&&got==sizeof(hh)&&hh[5]==hp&&hh[6]<0x40000000ULL){
    int fd=open(dp,O_WRONLY|O_CREAT|O_TRUNC,0644);if(fd>=0){uint64_t done=0;static char buf[65536];while(done<hh[6]){uint64_t n=hh[6]-done;if(n>sizeof buf)n=sizeof buf;
     if(mach_vm_read_overwrite(mach_task_self(),hp+done,n,(uintptr_t)buf,&got)!=KERN_SUCCESS||got!=n)break;if(write(fd,buf,(size_t)n)!=(ssize_t)n)break;done+=n;}close(fd);signal_hex("heapdump bytes=",done);}}}}
- mng_exit_signal(128 + num, "exit-crash", "a crash: the report above");
+ crash_put_memory(context); mng_exit_signal(128 + num, "exit-crash", "a crash: the report above");
 }
 static void *probe_thread(void *unused) {
  (void)unused;runtime_thread_init();
@@ -4670,7 +4670,7 @@ static void boot(void) {
 #include <execinfo.h>
 static void abort_report(int num) {
  (void)num;crash_log_begin("abort");void *frames[64];int n=backtrace(frames,64);write(2,"[totk] host abort, call stack:\n",31);backtrace_symbols_fd(frames,n,2);
- signal(SIGABRT,SIG_DFL);raise(SIGABRT);
+ crash_log_end();signal(SIGABRT,SIG_DFL);raise(SIGABRT);
 }
 int main(int argc,char **argv) {
  need(argc==3,"usage: totk-native rewritten-dir probe|boot");
@@ -5009,7 +5009,7 @@ static void crash(int num,siginfo_t *info,void *context) {
   if(r<29&&mach_vm_read_overwrite(mach_task_self(),u->uc_mcontext->__ss.__x[r]+(uint64_t)off,8,(uintptr_t)&hp,&got)==KERN_SUCCESS&&got==8&&mach_vm_read_overwrite(mach_task_self(),hp,sizeof(hh),(uintptr_t)hh,&got)==KERN_SUCCESS&&got==sizeof(hh)&&hh[5]==hp&&hh[6]<0x40000000ULL){
    int fd=open(dp,O_WRONLY|O_CREAT|O_TRUNC,0644);if(fd>=0){uint64_t done=0;static char buf[65536];while(done<hh[6]){uint64_t n=hh[6]-done;if(n>sizeof buf)n=sizeof buf;
     if(mach_vm_read_overwrite(mach_task_self(),hp+done,n,(uintptr_t)buf,&got)!=KERN_SUCCESS||got!=n)break;if(write(fd,buf,(size_t)n)!=(ssize_t)n)break;done+=n;}close(fd);signal_hex("heapdump bytes=",done);}}}}
- mng_exit_signal(128 + num, "exit-crash", "a crash: the report above");
+ crash_put_memory(context); mng_exit_signal(128 + num, "exit-crash", "a crash: the report above");
 }
 static void *probe_thread(void *unused) {
  (void)unused;runtime_thread_init();
@@ -5071,7 +5071,7 @@ static void boot(void) {
 #include <execinfo.h>
 static void abort_report(int num) {
  (void)num;crash_log_begin("abort");void *frames[64];int n=backtrace(frames,64);write(2,"[totk] host abort, call stack:\n",31);backtrace_symbols_fd(frames,n,2);
- signal(SIGABRT,SIG_DFL);raise(SIGABRT);
+ crash_log_end();signal(SIGABRT,SIG_DFL);raise(SIGABRT);
 }
 int main(int argc,char **argv) {
  need(argc==3,"usage: totk-native rewritten-dir probe|boot");
@@ -5352,7 +5352,7 @@ static void crash(int num,siginfo_t *info,void *context) {
   if(r<29&&mach_vm_read_overwrite(mach_task_self(),u->uc_mcontext->__ss.__x[r]+(uint64_t)off,8,(uintptr_t)&hp,&got)==KERN_SUCCESS&&got==8&&mach_vm_read_overwrite(mach_task_self(),hp,sizeof(hh),(uintptr_t)hh,&got)==KERN_SUCCESS&&got==sizeof(hh)&&hh[5]==hp&&hh[6]<0x40000000ULL){
    int fd=open(dp,O_WRONLY|O_CREAT|O_TRUNC,0644);if(fd>=0){uint64_t done=0;static char buf[65536];while(done<hh[6]){uint64_t n=hh[6]-done;if(n>sizeof buf)n=sizeof buf;
     if(mach_vm_read_overwrite(mach_task_self(),hp+done,n,(uintptr_t)buf,&got)!=KERN_SUCCESS||got!=n)break;if(write(fd,buf,(size_t)n)!=(ssize_t)n)break;done+=n;}close(fd);signal_hex("heapdump bytes=",done);}}}}
- mng_exit_signal(128 + num, "exit-crash", "a crash: the report above");
+ crash_put_memory(context); mng_exit_signal(128 + num, "exit-crash", "a crash: the report above");
 }
 static void *probe_thread(void *unused) {
  (void)unused;runtime_thread_init();
@@ -5402,7 +5402,7 @@ static void boot(void) {
 #include <execinfo.h>
 static void abort_report(int num) {
  (void)num;crash_log_begin("abort");void *frames[64];int n=backtrace(frames,64);write(2,"[totk] host abort, call stack:\n",31);backtrace_symbols_fd(frames,n,2);
- signal(SIGABRT,SIG_DFL);raise(SIGABRT);
+ crash_log_end();signal(SIGABRT,SIG_DFL);raise(SIGABRT);
 }
 int main(int argc,char **argv) {
  need(argc==3,"usage: totk-native rewritten-dir probe|boot");
@@ -5691,7 +5691,7 @@ static void crash(int num,siginfo_t *info,void *context) {
   if(r<29&&mach_vm_read_overwrite(mach_task_self(),u->uc_mcontext->__ss.__x[r]+(uint64_t)off,8,(uintptr_t)&hp,&got)==KERN_SUCCESS&&got==8&&mach_vm_read_overwrite(mach_task_self(),hp,sizeof(hh),(uintptr_t)hh,&got)==KERN_SUCCESS&&got==sizeof(hh)&&hh[5]==hp&&hh[6]<0x40000000ULL){
    int fd=open(dp,O_WRONLY|O_CREAT|O_TRUNC,0644);if(fd>=0){uint64_t done=0;static char buf[65536];while(done<hh[6]){uint64_t n=hh[6]-done;if(n>sizeof buf)n=sizeof buf;
     if(mach_vm_read_overwrite(mach_task_self(),hp+done,n,(uintptr_t)buf,&got)!=KERN_SUCCESS||got!=n)break;if(write(fd,buf,(size_t)n)!=(ssize_t)n)break;done+=n;}close(fd);signal_hex("heapdump bytes=",done);}}}}
- mng_exit_signal(128 + num, "exit-crash", "a crash: the report above");
+ crash_put_memory(context); mng_exit_signal(128 + num, "exit-crash", "a crash: the report above");
 }
 static void *probe_thread(void *unused) {
  (void)unused;runtime_thread_init();
@@ -5744,7 +5744,7 @@ static void boot(void) {
 #include <execinfo.h>
 static void abort_report(int num) {
  (void)num;crash_log_begin("abort");void *frames[64];int n=backtrace(frames,64);write(2,"[totk] host abort, call stack:\n",31);backtrace_symbols_fd(frames,n,2);
- signal(SIGABRT,SIG_DFL);raise(SIGABRT);
+ crash_log_end();signal(SIGABRT,SIG_DFL);raise(SIGABRT);
 }
 int main(int argc,char **argv) {
  need(argc==3,"usage: totk-native rewritten-dir probe|boot");
@@ -6031,7 +6031,7 @@ static void crash(int num,siginfo_t *info,void *context) {
   if(r<29&&mach_vm_read_overwrite(mach_task_self(),u->uc_mcontext->__ss.__x[r]+(uint64_t)off,8,(uintptr_t)&hp,&got)==KERN_SUCCESS&&got==8&&mach_vm_read_overwrite(mach_task_self(),hp,sizeof(hh),(uintptr_t)hh,&got)==KERN_SUCCESS&&got==sizeof(hh)&&hh[5]==hp&&hh[6]<0x40000000ULL){
    int fd=open(dp,O_WRONLY|O_CREAT|O_TRUNC,0644);if(fd>=0){uint64_t done=0;static char buf[65536];while(done<hh[6]){uint64_t n=hh[6]-done;if(n>sizeof buf)n=sizeof buf;
     if(mach_vm_read_overwrite(mach_task_self(),hp+done,n,(uintptr_t)buf,&got)!=KERN_SUCCESS||got!=n)break;if(write(fd,buf,(size_t)n)!=(ssize_t)n)break;done+=n;}close(fd);signal_hex("heapdump bytes=",done);}}}}
- mng_exit_signal(128 + num, "exit-crash", "a crash: the report above");
+ crash_put_memory(context); mng_exit_signal(128 + num, "exit-crash", "a crash: the report above");
 }
 static void *probe_thread(void *unused) {
  (void)unused;runtime_thread_init();
@@ -6080,7 +6080,7 @@ static void boot(void) {
 #include <execinfo.h>
 static void abort_report(int num) {
  (void)num;crash_log_begin("abort");void *frames[64];int n=backtrace(frames,64);write(2,"[totk] host abort, call stack:\n",31);backtrace_symbols_fd(frames,n,2);
- signal(SIGABRT,SIG_DFL);raise(SIGABRT);
+ crash_log_end();signal(SIGABRT,SIG_DFL);raise(SIGABRT);
 }
 int main(int argc,char **argv) {
     if (getenv("DM_PSO_OFFLINE")) { extern int mng_build_pipeline_archive(void); return mng_build_pipeline_archive(); }
@@ -6354,7 +6354,7 @@ static void crash(int num,siginfo_t *info,void *context) {
   if(r<29&&mach_vm_read_overwrite(mach_task_self(),u->uc_mcontext->__ss.__x[r]+(uint64_t)off,8,(uintptr_t)&hp,&got)==KERN_SUCCESS&&got==8&&mach_vm_read_overwrite(mach_task_self(),hp,sizeof(hh),(uintptr_t)hh,&got)==KERN_SUCCESS&&got==sizeof(hh)&&hh[5]==hp&&hh[6]<0x40000000ULL){
    int fd=open(dp,O_WRONLY|O_CREAT|O_TRUNC,0644);if(fd>=0){uint64_t done=0;static char buf[65536];while(done<hh[6]){uint64_t n=hh[6]-done;if(n>sizeof buf)n=sizeof buf;
     if(mach_vm_read_overwrite(mach_task_self(),hp+done,n,(uintptr_t)buf,&got)!=KERN_SUCCESS||got!=n)break;if(write(fd,buf,(size_t)n)!=(ssize_t)n)break;done+=n;}close(fd);signal_hex("heapdump bytes=",done);}}}}
- mng_exit_signal(128 + num, "exit-crash", "a crash: the report above");
+ crash_put_memory(context); mng_exit_signal(128 + num, "exit-crash", "a crash: the report above");
 }
 static void *probe_thread(void *unused) {
  (void)unused;runtime_thread_init();
@@ -6406,7 +6406,7 @@ static void abort_report(int num) {
  (void)num;crash_log_begin("abort");void *frames[64];int n=backtrace(frames,64);write(2,"[totk] host abort, call stack:\n",31);backtrace_symbols_fd(frames,n,2);
  /* EOW_QUIET_CRASH=1 (scripted test runs): end here, so macOS shows no crash-report dialog for an expected stop. */
  {const char *q=getenv("EOW_QUIET_CRASH");if(q&&*q=='1')mng_exit_signal(134,"exit-quiet-abort","EOW_QUIET_CRASH=1: a test run ends at the abort, after its report");}
- signal(SIGABRT,SIG_DFL);raise(SIGABRT);
+ crash_log_end();signal(SIGABRT,SIG_DFL);raise(SIGABRT);
 }
 int main(int argc,char **argv) {
  need(argc==3,"usage: totk-native rewritten-dir probe|boot");
@@ -6678,7 +6678,7 @@ static void crash(int num,siginfo_t *info,void *context) {
   if(r<29&&mach_vm_read_overwrite(mach_task_self(),u->uc_mcontext->__ss.__x[r]+(uint64_t)off,8,(uintptr_t)&hp,&got)==KERN_SUCCESS&&got==8&&mach_vm_read_overwrite(mach_task_self(),hp,sizeof(hh),(uintptr_t)hh,&got)==KERN_SUCCESS&&got==sizeof(hh)&&hh[5]==hp&&hh[6]<0x40000000ULL){
    int fd=open(dp,O_WRONLY|O_CREAT|O_TRUNC,0644);if(fd>=0){uint64_t done=0;static char buf[65536];while(done<hh[6]){uint64_t n=hh[6]-done;if(n>sizeof buf)n=sizeof buf;
     if(mach_vm_read_overwrite(mach_task_self(),hp+done,n,(uintptr_t)buf,&got)!=KERN_SUCCESS||got!=n)break;if(write(fd,buf,(size_t)n)!=(ssize_t)n)break;done+=n;}close(fd);signal_hex("heapdump bytes=",done);}}}}
- mng_exit_signal(128 + num, "exit-crash", "a crash: the report above");
+ crash_put_memory(context); mng_exit_signal(128 + num, "exit-crash", "a crash: the report above");
 }
 static void *probe_thread(void *unused) {
  (void)unused;runtime_thread_init();
@@ -6728,7 +6728,7 @@ static void boot(void) {
 #include <execinfo.h>
 static void abort_report(int num) {
  (void)num;crash_log_begin("abort");void *frames[64];int n=backtrace(frames,64);write(2,"[totk] host abort, call stack:\n",31);backtrace_symbols_fd(frames,n,2);
- signal(SIGABRT,SIG_DFL);raise(SIGABRT);
+ crash_log_end();signal(SIGABRT,SIG_DFL);raise(SIGABRT);
 }
 int main(int argc,char **argv) {
  need(argc==3,"usage: xcx-native rewritten-dir probe|boot");
@@ -7029,7 +7029,7 @@ static void crash(int num,siginfo_t *info,void *context) {
    int fd=open(dp,O_WRONLY|O_CREAT|O_TRUNC,0644);if(fd>=0){uint64_t done=0;static char buf[65536];while(done<hh[6]){uint64_t n=hh[6]-done;if(n>sizeof buf)n=sizeof buf;
     if(mach_vm_read_overwrite(mach_task_self(),hp+done,n,(uintptr_t)buf,&got)!=KERN_SUCCESS||got!=n)break;if(write(fd,buf,(size_t)n)!=(ssize_t)n)break;done+=n;}close(fd);signal_hex("heapdump bytes=",done);}}}}
  heap_scan();
- mng_exit_signal(128 + num, "exit-crash", "a crash: the report above");
+ crash_put_memory(context); mng_exit_signal(128 + num, "exit-crash", "a crash: the report above");
 }
 static void *probe_thread(void *unused) {
  (void)unused;runtime_thread_init();
@@ -7096,7 +7096,7 @@ static void boot(void) {
 #include <execinfo.h>
 static void abort_report(int num) {
  (void)num;crash_log_begin("abort");void *frames[64];int n=backtrace(frames,64);write(2,"[totk] host abort, call stack:\n",31);backtrace_symbols_fd(frames,n,2);
- signal(SIGABRT,SIG_DFL);raise(SIGABRT);
+ crash_log_end();signal(SIGABRT,SIG_DFL);raise(SIGABRT);
 }
 int main(int argc,char **argv) {
  need(argc==3||(argc>3&&!strcmp(argv[2],"pipeline-archive")),"usage: acnh-native rewritten-dir probe-map|probe|probe-startup|boot (pipeline-archive <list>...)");
@@ -7375,7 +7375,7 @@ static void crash(int num,siginfo_t *info,void *context) {
   if(r<29&&mach_vm_read_overwrite(mach_task_self(),u->uc_mcontext->__ss.__x[r]+(uint64_t)off,8,(uintptr_t)&hp,&got)==KERN_SUCCESS&&got==8&&mach_vm_read_overwrite(mach_task_self(),hp,sizeof(hh),(uintptr_t)hh,&got)==KERN_SUCCESS&&got==sizeof(hh)&&hh[5]==hp&&hh[6]<0x40000000ULL){
    int fd=open(dp,O_WRONLY|O_CREAT|O_TRUNC,0644);if(fd>=0){uint64_t done=0;static char buf[65536];while(done<hh[6]){uint64_t n=hh[6]-done;if(n>sizeof buf)n=sizeof buf;
     if(mach_vm_read_overwrite(mach_task_self(),hp+done,n,(uintptr_t)buf,&got)!=KERN_SUCCESS||got!=n)break;if(write(fd,buf,(size_t)n)!=(ssize_t)n)break;done+=n;}close(fd);signal_hex("heapdump bytes=",done);}}}}
- mng_exit_signal(128 + num, "exit-crash", "a crash: the report above");
+ crash_put_memory(context); mng_exit_signal(128 + num, "exit-crash", "a crash: the report above");
 }
 static void *probe_thread(void *unused) {
  (void)unused;runtime_thread_init();
@@ -7430,7 +7430,7 @@ static void boot(void) {
 #include <execinfo.h>
 static void abort_report(int num) {
  (void)num;crash_log_begin("abort");void *frames[64];int n=backtrace(frames,64);write(2,"[totk] host abort, call stack:\n",31);backtrace_symbols_fd(frames,n,2);
- signal(SIGABRT,SIG_DFL);raise(SIGABRT);
+ crash_log_end();signal(SIGABRT,SIG_DFL);raise(SIGABRT);
 }
 int main(int argc,char **argv) {
  need(argc==3||(argc>3&&!strcmp(argv[2],"pipeline-archive")),"usage: totk-native rewritten-dir probe|boot (pipeline-archive <list>...)");
@@ -7720,7 +7720,7 @@ static void crash(int num,siginfo_t *info,void *context) {
   if(r<29&&mach_vm_read_overwrite(mach_task_self(),u->uc_mcontext->__ss.__x[r]+(uint64_t)off,8,(uintptr_t)&hp,&got)==KERN_SUCCESS&&got==8&&mach_vm_read_overwrite(mach_task_self(),hp,sizeof(hh),(uintptr_t)hh,&got)==KERN_SUCCESS&&got==sizeof(hh)&&hh[5]==hp&&hh[6]<0x40000000ULL){
    int fd=open(dp,O_WRONLY|O_CREAT|O_TRUNC,0644);if(fd>=0){uint64_t done=0;static char buf[65536];while(done<hh[6]){uint64_t n=hh[6]-done;if(n>sizeof buf)n=sizeof buf;
     if(mach_vm_read_overwrite(mach_task_self(),hp+done,n,(uintptr_t)buf,&got)!=KERN_SUCCESS||got!=n)break;if(write(fd,buf,(size_t)n)!=(ssize_t)n)break;done+=n;}close(fd);signal_hex("heapdump bytes=",done);}}}}
- mng_exit_signal(128 + num, "exit-crash", "a crash: the report above");
+ crash_put_memory(context); mng_exit_signal(128 + num, "exit-crash", "a crash: the report above");
 }
 static void *probe_thread(void *unused) {
  (void)unused;runtime_thread_init();
@@ -7772,7 +7772,7 @@ static void boot(void) {
 #include <execinfo.h>
 static void abort_report(int num) {
  (void)num;crash_log_begin("abort");void *frames[64];int n=backtrace(frames,64);write(2,"[totk] host abort, call stack:\n",31);backtrace_symbols_fd(frames,n,2);
- signal(SIGABRT,SIG_DFL);raise(SIGABRT);
+ crash_log_end();signal(SIGABRT,SIG_DFL);raise(SIGABRT);
 }
 int main(int argc,char **argv) {
  need(argc==3||(argc>3&&!strcmp(argv[2],"pipeline-archive")),"usage: totk-native rewritten-dir probe|boot (pipeline-archive <list>...)");
@@ -8064,7 +8064,7 @@ static void crash(int num,siginfo_t *info,void *context) {
   if(r<29&&mach_vm_read_overwrite(mach_task_self(),u->uc_mcontext->__ss.__x[r]+(uint64_t)off,8,(uintptr_t)&hp,&got)==KERN_SUCCESS&&got==8&&mach_vm_read_overwrite(mach_task_self(),hp,sizeof(hh),(uintptr_t)hh,&got)==KERN_SUCCESS&&got==sizeof(hh)&&hh[5]==hp&&hh[6]<0x40000000ULL){
    int fd=open(dp,O_WRONLY|O_CREAT|O_TRUNC,0644);if(fd>=0){uint64_t done=0;static char buf[65536];while(done<hh[6]){uint64_t n=hh[6]-done;if(n>sizeof buf)n=sizeof buf;
     if(mach_vm_read_overwrite(mach_task_self(),hp+done,n,(uintptr_t)buf,&got)!=KERN_SUCCESS||got!=n)break;if(write(fd,buf,(size_t)n)!=(ssize_t)n)break;done+=n;}close(fd);signal_hex("heapdump bytes=",done);}}}}
- mng_exit_signal(128 + num, "exit-crash", "a crash: the report above");
+ crash_put_memory(context); mng_exit_signal(128 + num, "exit-crash", "a crash: the report above");
 }
 static void *probe_thread(void *unused) {
  (void)unused;runtime_thread_init();
@@ -8117,7 +8117,7 @@ static void boot(void) {
 #include <execinfo.h>
 static void abort_report(int num) {
  (void)num;crash_log_begin("abort");void *frames[64];int n=backtrace(frames,64);write(2,"[totk] host abort, call stack:\n",31);backtrace_symbols_fd(frames,n,2);
- signal(SIGABRT,SIG_DFL);raise(SIGABRT);
+ crash_log_end();signal(SIGABRT,SIG_DFL);raise(SIGABRT);
 }
 int main(int argc,char **argv) {
  need(argc==3||(argc>3&&!strcmp(argv[2],"pipeline-archive")),"usage: totk-native rewritten-dir probe|boot (pipeline-archive <list>...)");
@@ -8409,7 +8409,7 @@ static void crash(int num,siginfo_t *info,void *context) {
     gone, the state that hung WindowServer before. Give the GPU up to 10 s to finish what was submitted (nvn_mtl.m
     mtl_quiesce, as the graceful close in frontend.m), then exit. */
  {extern int mtl_quiesce(uint64_t) __attribute__((weak_import));if(mtl_quiesce){signal_hex("crash: waiting for the GPU, ns=",10000000000ull);signal_hex("crash: GPU idle=",(uint64_t)mtl_quiesce(10000000000ull));}}
- mng_exit_signal(128 + num, "exit-crash", "a crash: the report above");
+ crash_put_memory(context); mng_exit_signal(128 + num, "exit-crash", "a crash: the report above");
 }
 static void *probe_thread(void *unused) {
  (void)unused;runtime_thread_init();
@@ -8462,7 +8462,7 @@ static void boot(void) {
 #include <execinfo.h>
 static void abort_report(int num) {
  (void)num;crash_log_begin("abort");void *frames[64];int n=backtrace(frames,64);write(2,"[totk] host abort, call stack:\n",31);backtrace_symbols_fd(frames,n,2);
- signal(SIGABRT,SIG_DFL);raise(SIGABRT);
+ crash_log_end();signal(SIGABRT,SIG_DFL);raise(SIGABRT);
 }
 int main(int argc,char **argv) {
  need(argc==3||(argc>3&&!strcmp(argv[2],"pipeline-archive")),"usage: totk-native rewritten-dir probe|boot (pipeline-archive <list>...)");
@@ -8736,7 +8736,7 @@ static void crash(int num,siginfo_t *info,void *context) {
   if(r<29&&mach_vm_read_overwrite(mach_task_self(),u->uc_mcontext->__ss.__x[r]+(uint64_t)off,8,(uintptr_t)&hp,&got)==KERN_SUCCESS&&got==8&&mach_vm_read_overwrite(mach_task_self(),hp,sizeof(hh),(uintptr_t)hh,&got)==KERN_SUCCESS&&got==sizeof(hh)&&hh[5]==hp&&hh[6]<0x40000000ULL){
    int fd=open(dp,O_WRONLY|O_CREAT|O_TRUNC,0644);if(fd>=0){uint64_t done=0;static char buf[65536];while(done<hh[6]){uint64_t n=hh[6]-done;if(n>sizeof buf)n=sizeof buf;
     if(mach_vm_read_overwrite(mach_task_self(),hp+done,n,(uintptr_t)buf,&got)!=KERN_SUCCESS||got!=n)break;if(write(fd,buf,(size_t)n)!=(ssize_t)n)break;done+=n;}close(fd);signal_hex("heapdump bytes=",done);}}}}
- mng_exit_signal(128 + num, "exit-crash", "a crash: the report above");
+ crash_put_memory(context); mng_exit_signal(128 + num, "exit-crash", "a crash: the report above");
 }
 static void *probe_thread(void *unused) {
  (void)unused;runtime_thread_init();
@@ -8787,7 +8787,7 @@ static void boot(void) {
 #include <execinfo.h>
 static void abort_report(int num) {
  (void)num;crash_log_begin("abort");void *frames[64];int n=backtrace(frames,64);write(2,"[totk] host abort, call stack:\n",31);backtrace_symbols_fd(frames,n,2);
- signal(SIGABRT,SIG_DFL);raise(SIGABRT);
+ crash_log_end();signal(SIGABRT,SIG_DFL);raise(SIGABRT);
 }
 int main(int argc,char **argv) {
  need(argc==3||(argc>3&&!strcmp(argv[2],"pipeline-archive")),"usage: totk-native rewritten-dir probe|boot (pipeline-archive <list>...)");

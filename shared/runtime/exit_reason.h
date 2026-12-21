@@ -62,6 +62,9 @@
 /* crash_log.h crash_log_begin once the game's loader has started the crash log; NULL in tools, probes and launchers.
    Weak: one definition per program, wherever this header is included (Mach-O coalesces them). */
 __attribute__((weak)) void (*mng_exit_hook)(const char *why);
+/* crash_log.h crash_log_end: at the end of an end nobody asked for, after its reason line (the log on: the crash file
+   takes what the log got since the crash) */
+__attribute__((weak)) void (*mng_exit_end_hook)(void);
 /* Who asked the window to close (mng_close_because); NULL: nobody did, so its close button. */
 __attribute__((weak)) const char *mng_close_why;
 /* mng_quit has written the line of the app's end: applicationWillTerminate: (mng_quit_noted) writes no second one */
@@ -177,6 +180,8 @@ static inline void mng_exit_record(int code, const char *why, const char *reason
            case the ring had not taken it yet; with the log on stderr is still the log, which has it */
         if (had && fstat(2, &after) == 0 && (after.st_ino != before.st_ino || after.st_dev != before.st_dev)) write(2, line, n);
     }
+    void (*end)(void) = __atomic_load_n(&mng_exit_end_hook, __ATOMIC_ACQUIRE);
+    if (failed && end) end();
 }
 
 __attribute__((format(printf, 3, 0))) static inline void mng_exit_vtext(char *dst, size_t cap, const char *fmt, va_list ap) {
@@ -270,7 +275,12 @@ static inline void mng_exit_watch(void) {
 }
 
 /* AppKit's own end (terminate:, which ends in exit()): macOS ending the app (the Dock's Quit, logout, shutdown, an
-   Apple event from another app) writes its line; an end through mng_quit has written its own already. */
+   Apple event from another app) writes its line; an end through mng_quit has written its own already. terminate:
+   closes the app's windows after this notification (windowWillClose: runs with an event of AppKit's own, type 13), so
+   the close is named here: it is the quit's, not one nobody asked for (players' quits came to the site as crashes,
+   2026-12-14). */
+#define MNG_MACOS_QUIT "macOS asked the app to quit (the Dock's or menu's Quit, logout, shutdown, or an Apple event from " \
+                       "another app)"
 static inline void mng_quit_noted(void) {
     if (__atomic_load_n(&mng_quit_recorded, __ATOMIC_ACQUIRE)) return;
     const char *who = __atomic_load_n(&mng_close_why, __ATOMIC_ACQUIRE);
@@ -280,8 +290,8 @@ static inline void mng_quit_noted(void) {
         mng_exit_record(0, "exit-close", text, __atomic_load_n(&mng_close_unasked, __ATOMIC_ACQUIRE));
         return;
     }
-    mng_exit_record(0, "exit-macos-quit", "macOS asked the app to quit (the Dock's or menu's Quit, logout, shutdown, or an "
-                    "Apple event from another app)", 0);
+    mng_close_because(MNG_MACOS_QUIT);
+    mng_exit_record(0, "exit-macos-quit", MNG_MACOS_QUIT, 0);
 }
 
 #if !TARGET_OS_IPHONE
@@ -289,7 +299,8 @@ static inline void mng_quit_noted(void) {
    same signal; only those still at macOS's default action (a runtime's own handler, or an ignore from nohup, stays).
    asked: a request to end from someone (a terminal, kill, another program); it is a failure (the crash log, the site)
    only while a game window runs: in a tool mode it is a cancel (packaging's pipeline-archive and seed-shaders runs get
-   the build's SIGINT when the player stops the build, tools/builder_jobs/build_job.py). The rest always fail. */
+   the build's SIGINT when the player stops the build, tools/builder_jobs/build_job.py). loginwindow's SIGTERM is never
+   one: the session ends. The rest always fail. */
 __attribute__((unused)) static const struct { int sig; const char *name, *why, *what; int asked; } mng_exit_signal_table[] = {
     {SIGHUP, "SIGHUP", "exit-sighup", "the terminal it ran in went away", 1},
     {SIGINT, "SIGINT", "exit-sigint", "interrupted (Control-C in its terminal, or a build stopped)", 1},
@@ -334,6 +345,7 @@ static inline void mng_exit_on_signal(int sig, siginfo_t *info, void *context) {
     mng_exit_num(text, sizeof text, &n, sig);
     mng_exit_cat(text, sizeof text, &n, "): ");
     mng_exit_cat(text, sizeof text, &n, i < count ? mng_exit_signal_table[i].what : "");
+    int session = 0;   /* macOS ends the session: the player logs out, restarts or shuts down (the site's report 260, 2026-12-15) */
     if (info && info->si_pid > 0) {   /* who sent it: its pid and program name */
         char who[2 * MAXCOMLEN + 1] = "";
         mng_exit_cat(text, sizeof text, &n, "; sent by pid ");
@@ -342,10 +354,12 @@ static inline void mng_exit_on_signal(int sig, siginfo_t *info, void *context) {
             mng_exit_cat(text, sizeof text, &n, " (");
             mng_exit_cat(text, sizeof text, &n, who);
             mng_exit_cat(text, sizeof text, &n, ")");
+            session = sig == SIGTERM && !strcmp(who, "loginwindow");
+            if (session) mng_exit_cat(text, sizeof text, &n, ": the Mac logs out, restarts or shuts down");
         }
         if (info->si_pid == getpid()) mng_exit_cat(text, sizeof text, &n, ", the game itself");
     }
-    int failed = !(i < count && mng_exit_signal_table[i].asked) || __atomic_load_n(&mng_exit_in_game, __ATOMIC_ACQUIRE);
+    int failed = !session && (!(i < count && mng_exit_signal_table[i].asked) || __atomic_load_n(&mng_exit_in_game, __ATOMIC_ACQUIRE));
     mng_exit_record(128 + sig, i < count ? mng_exit_signal_table[i].why : "exit-signal", text, failed);
     /* The default action is back (above) and SA_NODEFER left the signal unblocked (mng_exit_record blocked SIGPIPE:
        unblocked again for SIGPIPE's own end): this ends the process as the signal would have, so the exit status is the
@@ -399,6 +413,10 @@ __attribute__((noreturn, format(printf, 2, 3))) static inline void mng_quit(cons
     va_end(ap);
     fflush(stdout);
     fflush(stderr);
+    /* terminate: closes the windows: their close is this quit's (mng_quit_noted) */
+    static char closing[1100];
+    snprintf(closing, sizeof closing, "the app quit (%s): %s", why ? why : "", text);
+    mng_close_because(closing);
     mng_exit_record(0, why, text, 0);
     __atomic_store_n(&mng_quit_recorded, 1, __ATOMIC_RELEASE);
     [NSApp terminate:nil];
