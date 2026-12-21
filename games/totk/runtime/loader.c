@@ -643,7 +643,7 @@ static void crash(int num,siginfo_t *info,void *context) {
 #if !TARGET_OS_IPHONE
  {extern void runtime_mem_scan_crash(void);runtime_mem_scan_crash();}   /* mscan watch / bp armed: the hits so far (runtime/mem_scan.h) */
 #endif
- mng_exit_signal(128 + num, "exit-crash", "a crash: the report above");
+ crash_put_memory(context); mng_exit_signal(128 + num, "exit-crash", "a crash: the report above");
 }
 static void *probe_thread(void *unused) {
  (void)unused;runtime_thread_init();
@@ -728,7 +728,7 @@ static void boot(void) {
 void (*runtime_abort_hook)(void);   /* graphics layer diagnostics printed before the stack (nvn_queue_order.inc's event ring) */
 static void abort_report(int num) {
  (void)num;crash_log_begin("abort");void *frames[64];int n=backtrace(frames,64);if(runtime_abort_hook)runtime_abort_hook();write(2,"[totk] host abort, call stack:\n",31);backtrace_symbols_fd(frames,n,2);
- signal(SIGABRT,SIG_DFL);raise(SIGABRT);
+ crash_log_end();signal(SIGABRT,SIG_DFL);raise(SIGABRT);
 }
 /* TOTK_EXIT_TRACE=1: an atexit handler runs on the stack of whoever called exit(), so it names the caller: the return
    addresses on the frame chain, as module+offset or host symbol, then any guest return addresses further up the stack

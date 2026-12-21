@@ -233,7 +233,9 @@ static void front_playtime_start(void) {
    (void)n;playtimeSleeping=NO;[playtime tick:runtime_now_ns()/1e9 active:NO];
   }];
 }
+#include "vsync_link.h"
 static CVDisplayLinkRef displayLink;
+static CVReturn vsync_callback(CVDisplayLinkRef,const CVTimeStamp *,const CVTimeStamp *,CVOptionFlags,CVOptionFlags *,void *);
 static _Atomic int focused;
 static pthread_mutex_t vsyncLock=PTHREAD_MUTEX_INITIALIZER;
 static void *vsyncEvents[16];
@@ -264,8 +266,9 @@ static void note_window_screen(void){
  NSNumber *n=window.screen.deviceDescription[@"NSScreenNumber"];uint32_t d=n?n.unsignedIntValue:CGMainDisplayID();
  CGDisplayModeRef m=CGDisplayCopyDisplayMode(d);int hz=m?(int)(CGDisplayModeGetRefreshRate(m)+0.5):0;if(m)CGDisplayModeRelease(m);
  uint32_t was=atomic_exchange(&windowDisplay,d);int wasHz=atomic_exchange(&windowDisplayHz,hz);
- if(was==d&&wasHz==hz)return;
- if(displayLink&&was!=d)CVDisplayLinkSetCurrentCGDisplay(displayLink,d);
+ int fresh=vsync_link_retry(&displayLink,vsync_callback);
+ if(was==d&&wasHz==hz&&!fresh)return;
+ if(displayLink&&(was!=d||fresh))CVDisplayLinkSetCurrentCGDisplay(displayLink,d);
  fprintf(stderr,"[totk] window on display %u (%d Hz%s)\n",d,hz,d==CGMainDisplayID()?", the main display":"");
 }
 /* The start-up screen goes once a frame was presented and the warm-up is done, or lets the title come before it ends
@@ -340,16 +343,21 @@ void runtime_warm_title(void){
  dispatch_async(dispatch_get_main_queue(), ^{if(atomic_load(&presentedFrames))boot_overlay_hide();});
 }
 uint64_t front_game_res(int docked){(void)docked;return (720ULL<<32)|1280;}
+/* TOTK_NO_RAISE=1: start without activating or raising the window above other apps (for example open -g from a script). The window
+   opens behind them. A window that is not raised cannot become key, so assume_focus also returns true here: the game must still be
+   told it is focused or it waits for focus before its first frame. */
+static int no_raise(void){static int v=-1;if(v<0){const char *e=getenv("TOTK_NO_RAISE");v=e&&atoi(e);}return v;}
 /* TOTK_ASSUME_FOCUS=1: unattended test runs. macOS refuses to activate an app launched from the background while the user is working in
    another one; the window then never becomes key, GetCurrentFocusState stays 0 and the game waits before its first frame. In this mode the
    game is told it is focused, and the window is shown without taking the keyboard from the user (scripted input does not need it). */
-static int assume_focus(void){static int v=-1;if(v<0){const char *e=getenv("TOTK_ASSUME_FOCUS");v=e&&atoi(e);}return v;}
+static int assume_focus(void){static int v=-1;if(v<0){const char *e=getenv("TOTK_ASSUME_FOCUS");v=e&&atoi(e);}return v||no_raise();}
 /* Keep the guest active when the macOS window loses key status. Window keys and mouse input are cleared
    in windowDidResignKey so they cannot stick; physical controllers follow their saved background-input choice. */
 int runtime_front_focus(void){return 1;}
+static void vsync_tick(void){pthread_mutex_lock(&vsyncLock);for(unsigned i=0;i<vsyncCount;i++)hle_signal_system_event(vsyncEvents[i]);pthread_mutex_unlock(&vsyncLock);}
 static CVReturn vsync_callback(CVDisplayLinkRef link,const CVTimeStamp *now,const CVTimeStamp *output,CVOptionFlags flags,CVOptionFlags *out,void *ctx){
  (void)link;(void)now;(void)output;(void)flags;(void)out;(void)ctx;
- pthread_mutex_lock(&vsyncLock);for(unsigned i=0;i<vsyncCount;i++)hle_signal_system_event(vsyncEvents[i]);pthread_mutex_unlock(&vsyncLock);return kCVReturnSuccess;
+ vsync_tick();return kCVReturnSuccess;
 }
 /* 1 / 0: the modifier key e (a flag change) is down / up; -1: not one the layout takes (Command, Caps Lock, fn). Each side
    has its own device bit; a flag change without them (a synthesized event) goes by the shared flag. */
@@ -877,7 +885,7 @@ void runtime_front_run(void(*callback)(void)){
   [window makeFirstResponder:window.contentView];[window center];
   if(window.level==NSFloatingWindowLevel){NSRect f=window.frame;[window setFrameOrigin:NSMakePoint(NSMaxX(vis)-f.size.width,NSMaxY(vis)-f.size.height)];}   /* TOTK_WINDOW_FLOAT: top-right corner */
   front_sync_drawable();
-  if(assume_focus()){[window orderFrontRegardless];}else{[window makeKeyAndOrderFront:nil];[NSApp activateIgnoringOtherApps:YES];}   /* in front of other apps' windows, keyboard left alone */
+  if(no_raise()){[window orderBack:nil];}else if(assume_focus()){[window orderFrontRegardless];}else{[window makeKeyAndOrderFront:nil];[NSApp activateIgnoringOtherApps:YES];}   /* in front of other apps' windows, keyboard left alone */
   front_start_fullscreen();   /* --fullscreen / MNG_FULLSCREEN / fullscreen.txt (#2357) */
   totk_board_start();   /* the leaderboard's rounds (board_upload.h): nothing is sent unless the player turned 我要上榜 on */
 #ifdef GAME_INBOX_ID   /* game_version.h names Breath of the Wild, Bananza and Pokopia; Tears of the Kingdom otherwise */
@@ -893,7 +901,7 @@ void runtime_front_run(void(*callback)(void)){
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW,3*NSEC_PER_SEC),dispatch_get_main_queue(),^{note_occlusion(" 3 s after opening");});
   atomic_store(&focused,1);
   runtime_gamepad_focus(window.isKeyWindow||assume_focus());   /* a test window never becomes key (TOTK_ASSUME_FOCUS) */
-  if(CVDisplayLinkCreateWithActiveCGDisplays(&displayLink)||CVDisplayLinkSetOutputCallback(displayLink,vsync_callback,NULL)||CVDisplayLinkStart(displayLink))runtime_fail("native display link initialization");
+  if(!vsync_link_start(&displayLink,vsync_callback,vsync_tick))runtime_fail("native display link initialization");   /* a 60 Hz timer while macOS gives no link */
   note_window_screen();
   pthread_t guest;pthread_attr_t attr;pthread_attr_init(&attr);pthread_attr_setstacksize(&attr,8*1024*1024);int err=pthread_create(&guest,&attr,guest_main,(void *)callback);pthread_attr_destroy(&attr);if(err)runtime_fail("native game thread creation");
   mng_game_window_runs();[NSApp run];runtime_fail("native event loop returned unexpectedly");

@@ -1,21 +1,21 @@
 {
-  "version": "1.2.5",
+  "version": "1.2.9",
   "items": [
     {
-      "zh": "王国之泪 Nintendo Switch 2 Edition：加上 1.4.3 的功能（设置、按键、存储、存档、模组、效果、清晰度、蓝图、金手指、按键图标、5K、VR）；App 图标用你自己游戏文件里的",
-      "en": "Tears of the Kingdom – Nintendo Switch 2 Edition: 1.4.3's features (settings, controls, storage, saves, mods, effects, clarity, blueprints, cheats, button icons, 5K, VR); the app's icon comes from your own game file"
+      "zh": "王国之泪 Nintendo Switch 2 Edition：高分辨率下占用的内存更少",
+      "en": "The Legend of Zelda: Tears of the Kingdom – Nintendo Switch 2 Edition: less memory at high resolutions"
     },
     {
-      "zh": "王国之泪 Nintendo Switch 2 Edition：一放过场动画就崩溃，已修好（#2546）",
-      "en": "Tears of the Kingdom – Nintendo Switch 2 Edition: a cutscene no longer crashes the game (#2546)"
+      "zh": "加入玩家收集的着色器，减少游玩中的卡顿",
+      "en": "Shaders collected by players added: less stuttering while playing"
     },
     {
-      "zh": "王国之泪：模组页能合并 Weapons of Legend Redux 等 TKMM 模组，开局不再崩溃；更新游戏后在模组页重新应用一次（#2551）",
-      "en": "Tears of the Kingdom: the Mods page merges TKMM mods such as Weapons of Legend Redux, and the game no longer crashes at start with them; after updating the game, apply the mods once more on the Mods page (#2551)"
+      "zh": "打包失败时说明原因（缺更新文件、没装 Metal 工具链等），换了游戏文件也能重新打包",
+      "en": "A failed build says why (a missing update, no Metal toolchain and more), and a build with other game files starts over"
     },
     {
-      "zh": "王国之泪：光花的花苞不再飘离花茎（#2535）",
-      "en": "Tears of the Kingdom: a Brightbloom's bud no longer floats off its stem (#2535)"
+      "zh": "修复各种崩溃问题，崩溃报告带更多信息",
+      "en": "Various crashes fixed; crash reports carry more information"
     }
   ]
 }
