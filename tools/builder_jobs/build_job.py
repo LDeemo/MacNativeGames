@@ -42,10 +42,10 @@ CHARACTER_SELECT = Path(__file__).resolve().parent / 'character_select.py'
 # arguments (game, -k, --update, --dlc, --firmware / --shared-fonts, --work, -o)
 PORTS = ('xc3', 'kirby', 'mvdk', 'wonder',
          'ssbu', 'ot0', 'ori',   # the second batch (user 2026-12-01: "第一档 加入")
-         'pokesv', 'pla', 'unicorn', 'by3', 'alc', 'lm3', 'p5r')   # the third batch (2026-12-01)
+         'pokesv', 'pla', 'unicorn', 'by3', 'alc', 'lm3', 'p5r', 'ark', 'jamboree')   # the third batch (2026-12-01) + ark, jamboree
 # The games whose build reads no fonts at all, so none is passed: TMNT (after PR #2125), Octopath Traveler 0 (no fonts
 # step) and Persona 5 Royal (app/launcher.c asks for no system font; its build.py says the fonts given are not used)
-NO_FONTS_PASSED = ('tmnt', 'ot0', 'p5r')
+NO_FONTS_PASSED = ('tmnt', 'ot0', 'p5r', 'ark')
 # The games built by their own games/<game>/build.py: those with an update without game files (update_runtime.py
 # standalone_game: Mario Kart 8 Deluxe since 2026-12-09, as Odyssey) and the ports above, which have none
 OWN_BUILDS = ('dread', 'tmnt', 'acnh', 'eow', 'odyssey', 'mk8dx', *PORTS)
@@ -66,7 +66,7 @@ def same_version(plan, update_plan):
     when it is known: a card image without [vNNN] in its name, or files of another version, take the full build."""
     if update_plan.get('game') != plan.get('game'):
         return False
-    if plan['game'] in ('oot', 'fefw'):   # one version is built (131072), checked by the build itself
+    if plan['game'] in ('oot', 'fefw', 'cp77'):   # one version is built, checked by the build itself
         return True
     # The Switch 2 games of build_app.py's NS2 table (Bananza, Pokopia, the Nintendo Switch 2 Edition of Tears of the
     # Kingdom; their game is the table's version, repo.game_of_title) are built of one update each, the one the table
@@ -145,8 +145,9 @@ def command(request, python=sys.executable):
     platform = request.get('platform', 'macos')
     if platform != 'macos':
         raise Refused(t('this builder makes Mac apps so far', '这个打包器目前只打 Mac 包'))
+    app_name = 'Cyberpunk2077' if plan['game'] == 'cp77' else repo.GAMES[plan['game']]   # not in the launcher catalog yet
     out = Path(request['app']).expanduser() if request.get('app') else \
-        Path(request['output_dir']).expanduser() / f'{repo.GAMES[plan["game"]]}.app'
+        Path(request['output_dir']).expanduser() / f'{app_name}.app'
     work_root = (request.get('work_root') or '').strip()
     work = b.default_work(out, plan['game'])[0] if out.is_dir() or not work_root else Path(work_root).expanduser() / plan['game']
     if out.is_dir():

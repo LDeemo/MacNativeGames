@@ -86,7 +86,9 @@ FULL_BUILD_ONLY = {'org.macnativegames.xc3': ('xc3', 'Xenoblade Chronicles 3'),
                    'org.macnativegames.by3': ('by3', 'Bayonetta 3'),
                    'org.macnativegames.alc': ('alc', 'Astral Chain'),
                    'org.macnativegames.lm3': ('lm3', "Luigi's Mansion 3"),
-                   'org.macnativegames.p5r': ('p5r', 'Persona 5 Royal')}
+                   'org.macnativegames.p5r': ('p5r', 'Persona 5 Royal'),
+                   'org.macnativegames.ark': ('ark', 'ARK: Survival Evolved'),
+                   'org.macnativegames.jamboree': ('jamboree', 'Super Mario Party Jamboree')}   # 2026-12-21
 # Per game, as two games can share a display version (Mario vs. Donkey Kong's and Ori's 1.0.1 are different updates). The
 # first three: 'v<title version>'; Smash and Ori pin no title version, so their own version folders (runtime/game_version.h
 # TOTK_GAME_DIR); Octopath Traveler 0 its title versions (assets/expected-v1.0.*.json 'version'). The third batch: each
@@ -96,7 +98,8 @@ FULL_BUILD_VERSIONS = {'xc3': {'2.2.1': 'v720896', '1.0.0': 'v0'}, 'mvdk': {'1.0
                        'wonder': {'1.2.1': 'v327680', '1.0.0': 'v0'}, 'ssbu': {'13.0.2': 'v1302', '13.0.5': 'v1305'},
                        'ot0': {'1.0.3': 'v196608', '1.0.4': 'v262144', '1.0.5': 'v327680'}, 'ori': {'1.0.1': 'v101'},
                        'pokesv': {'4.0.0': 'v400'}, 'pla': {'1.1.1': 'v1101'}, 'unicorn': {'1.05': 'v262144'},
-                       'by3': {'1.2.0': 'v120'}, 'alc': {'1.0.1': 'v101'}, 'lm3': {'1.2.0': 'v120', '1.4.0': 'v140'}, 'p5r': {'1.0.2': 'v65536'}}
+                       'by3': {'1.2.0': 'v120'}, 'alc': {'1.0.1': 'v101'}, 'lm3': {'1.2.0': 'v120', '1.4.0': 'v140'}, 'p5r': {'1.0.2': 'v65536'},
+                       'ark': {'2.0.15': 'v1114112'}, 'jamboree': {'2.3.0': 'v458752'}}
 
 
 def full_build_only(app):
@@ -134,6 +137,10 @@ def ocarina_app(app):
 
 def fefw_app(app):
     return _app_executable(app) == 'FortunesWeave'
+
+
+def cp77_app(app):
+    return _app_executable(app) == 'Cyberpunk2077'
 
 
 def _standalone_ns2_module(game):
@@ -175,6 +182,11 @@ def update_ocarina(app, work, remake=False, shared=None, code=False, mod=None, c
 def update_fefw(app, work, remake=False, shared=None):
     """Fire Emblem: Fortune's Weave carries its own build, like build_app.build_fefw."""
     _update_standalone_ns2('fefw', app, work, remake=remake, shared=shared)
+
+
+def update_cp77(app, work, remake=False, shared=None):
+    """Cyberpunk 2077 carries its own build, like build_app.build_cp77. No shared shader list yet."""
+    _update_standalone_ns2('cp77', app, work, remake=remake, shared=shared)
 
 
 def app_identity(app):
@@ -859,6 +871,12 @@ def fefw_update_blocker(folder, app=None, remake=False):
     return module.update_blocker(folder, module.shader_mode(app) if app is not None else 'full', remake=remake, app=app)
 
 
+def cp77_update_blocker(folder, app=None, remake=False):
+    """Why Cyberpunk 2077's update cannot run with this work folder ('' when it can)."""
+    module = _standalone_ns2_module('cp77')
+    return module.update_blocker(folder, module.shader_mode(app) if app is not None else 'full', remake=remake)
+
+
 def plan(app, work=None):
     """Which of the three updates the app needs, found by the checks main() makes before it touches anything, and nothing
     is changed (--plan; MNG Launcher runs the fastest that fits, user 2026-11-12: "不要用最慢的形式打包"):
@@ -905,11 +923,12 @@ def plan(app, work=None):
         shown = info.get('CFBundleShortVersionString')
         return result('full', f'{name} is updated by building it again from its game files (the work folder is reused)',
                       game=game, version=FULL_BUILD_VERSIONS.get(game, {}).get(shown, 'v0'), display_version=shown, work=str(folder), work_why=why)
-    port_game = 'oot' if ocarina_app(app) else ('fefw' if fefw_app(app) else None)
+    port_game = 'oot' if ocarina_app(app) else ('fefw' if fefw_app(app) else ('cp77' if cp77_app(app) else None))
     if port_game:
         port_info = {
             'oot': ('Ocarina of Time', 'OcarinaOfTime_build', oot_update_blocker),
             'fefw': ("Fire Emblem: Fortune's Weave", 'FortunesWeave_build', fefw_update_blocker),
+            'cp77': ('Cyberpunk 2077', 'Cyberpunk2077_build', cp77_update_blocker),
         }[port_game]
         port_title, fallback_work, blocker_fn = port_info
         try:
@@ -1053,11 +1072,12 @@ def main(argv):
             if isinstance(error, ValueError) or (game == 'dread' and isinstance(error, module.BuildError)):
                 raise BuildError(str(error)) from error
             raise
-    port_game = 'oot' if ocarina_app(app) else ('fefw' if fefw_app(app) else None)
+    port_game = 'oot' if ocarina_app(app) else ('fefw' if fefw_app(app) else ('cp77' if cp77_app(app) else None))
     if port_game:
         port_title, fallback_work = {
             'oot': ('Ocarina of Time', 'OcarinaOfTime_build'),
             'fefw': ("Fire Emblem: Fortune's Weave", 'FortunesWeave_build'),
+            'cp77': ('Cyberpunk 2077', 'Cyberpunk2077_build'),
         }[port_game]
         if args.native_5k or args.shader_libs:
             raise BuildError(f'{port_title}: --native-5k and --shader-libs are not supported (its update compiles its shader '
@@ -1067,6 +1087,8 @@ def main(argv):
         if port_game == 'oot' and args.code_only:   # no shaders and no network: only main and the App's code files
             return update_ocarina(app, work, mod=args.code_mod, code_only=True, stage=args.stage)
         renew_open_fonts(work)
+        if port_game == 'cp77':   # no shared list yet (shader_update.LISTS); the build records an empty one
+            return update_cp77(app, work, remake=args.seed, shared=args.list)
         listfile, where = newest_shader_list(port_game, work, args.list)
         say(f'shader list: {listfile} ({where})')
         if port_game == 'oot':
