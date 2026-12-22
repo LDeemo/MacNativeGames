@@ -1,5 +1,5 @@
 # Scheduled workflows run from the default branch (main). This fork keeps main
-# as the place upstream lands; develop is merged locally afterwards.
+# as the place upstream lands, then merges that main into develop.
 name: Sync upstream into main
 
 on:
@@ -28,7 +28,19 @@ jobs:
           git fetch upstream main
           if git merge-base --is-ancestor upstream/main HEAD; then
             echo "main already contains upstream/main"
+          else
+            git merge --no-edit upstream/main
+            git push origin HEAD:main
+          fi
+
+      - name: Merge this fork's main into develop
+        run: |
+          set -euo pipefail
+          git fetch origin develop
+          git checkout -B develop origin/develop
+          if git merge-base --is-ancestor main HEAD; then
+            echo "develop already contains main"
             exit 0
           fi
-          git merge --no-edit upstream/main
-          git push origin HEAD:main
+          git merge --no-edit main
+          git push origin HEAD:develop
