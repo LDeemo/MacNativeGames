@@ -10,6 +10,8 @@ extracted with the pinned hactool, which verifies every IVFC level; the result i
 them.
 usage: extract_aoc_romfs.py <game file> --keys <prod.keys> --hactool <pinned hactool> --output <new folder> [--expected <expected-v1.6.0.json>]
 The output folder gets one subfolder per add-on content index: <output>/1/{romfs.bin, index.json, runtime-index.bin}.
+A game file without one of the packs, or without both, gives the ones it holds: the game runs without them, as it does from
+a base game with its separate update and no DLC (reports 1794, 1799, 1800: a 1.6.0 image without add-on content).
 """
 import argparse
 import hashlib
@@ -44,7 +46,6 @@ def aoc_ncas(game, keys):
             sections = [i for i in range(4) if h[0x240 + i * 16:0x240 + i * 16 + 4] != bytes(4)]
             require(sections == [0] and h[0x400 + 2] == 0 and h[0x400 + 3] == 3, 'Expected one RomFS section with an IVFC hash tree')   # fs type RomFS, IVFC
             found.setdefault(AOC[r['title_id']], []).append(r)
-    require(sorted(found) == [1, 2], f'Expected add-on content 1 and 2 in the game file, found {sorted(found)}')
     return found
 
 
@@ -73,8 +74,11 @@ def extract_one(game, record, index, hactool, keys_path, output, dest=None):
         result = tmp / 'result'; result.mkdir()
         command = [str(hactool.resolve()), '-x', '-y', '--disablekeywarns', '--suppresskeys', '-k', str(hactool_keys.resolve()),
                    '--section0=' + str(result / 'romfs.bin'), str(tmp / 'aoc.nca')]
+        # No title keys: these packs need none, and without this hactool reads the player's own list of them, where one
+        # entry written twice stops it ("already has a corresponding titlekey", the site's report 1921)
+        environment = dict(os.environ, MNG_TITLE_KEYS=os.devnull)
         with (result / 'extract.log').open('w') as log:
-            code = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT).returncode
+            code = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, env=environment).returncode
         text = (result / 'extract.log').read_text()
         # As for the update: NCAs converted into a cartridge image lose their RSA signatures; the hash tree still verifies.
         unsigned = re.findall(r'^\s*(Fixed-Key Signature|NPDM Signature) \(FAIL\)', text, re.M)
