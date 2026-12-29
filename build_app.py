@@ -52,7 +52,7 @@ import os, sys
 # No bytecode from this command or from any Python it starts: a work folder's environment can run the Python inside the
 # signed MNG Launcher.app, and a .pyc file written there breaks the app's seal (tests/test_python_no_bytecode.py).
 sys.dont_write_bytecode, os.environ['PYTHONDONTWRITEBYTECODE'] = True, '1'
-import argparse, concurrent.futures, contextlib, ctypes, errno, glob, hashlib, itertools, json, platform, plistlib, shutil, struct, subprocess, threading, time, traceback
+import argparse, concurrent.futures, contextlib, ctypes, errno, glob, hashlib, itertools, json, platform, plistlib, shutil, stat, struct, subprocess, threading, time, traceback
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent
@@ -140,8 +140,13 @@ IOS_APP_NAME = 'TOTK'   # the iPhone / iPad home screen name: "Tears of the King
 BUNDLE_ID = 'org.macnativegames.totk'
 # The languages the runtime gives the game (games/totk/runtime/services.c desired_language), as Info.plist
 # CFBundleLocalizations: macOS offers a per-app language in System Settings only for an app that lists them.
-# pt-BR only where the RomFS has the official USpt text (the 1.4.3 build, Breath of the Wild 1.9.0).
+# pt-BR only where the RomFS has the official USpt text (the 1.4.3 build, its Switch 2 Edition, Breath of the Wild 1.9.0).
 GAME_LANGUAGES = ('en', 'ja', 'fr', 'de', 'es', 'it', 'nl', 'ru', 'ko', 'zh-Hans', 'zh-Hant')
+
+
+def bundle_localizations(version):
+    """Info.plist CFBundleLocalizations: macOS offers a per-app language in System Settings only for languages listed here."""
+    return list(GAME_LANGUAGES) + (['pt-BR'] if version in ('v143', 'tk2', 'botw190') else [])
 LSREGISTER = '/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister'
 # Pinned upstream sources fetched at build time (repository, commit)
 SPIRV_CROSS = ('https://github.com/KhronosGroup/SPIRV-Cross.git', 'aa217aeb6c9f0ace7a0ab233b28807edf45eb165')
@@ -227,7 +232,7 @@ def run(cmd, log, cwd=None, env=None, quiet=True):
     if p.returncode:
         if not log.exists():   # the site's report 1926 was the traceback of this read
             raise BuildError(f'{command_name(cmd)} failed: the work folder was moved or deleted while the app was being built ({log} is gone); start the build again')
-        tail = log.read_text(errors='replace').splitlines()[-25:]
+        tail = last_lines(log, 25)
         raise BuildError(f'{command_name(cmd)} failed (exit {p.returncode}){failure_reason(tail)}; full output: {log}\n' + '\n'.join(tail))
 
 
@@ -418,8 +423,8 @@ def developer_tools(args):
     mac = getattr(args, 'platform', 'macos') == 'macos'
     sdk, changes = macos_sdk.sdk(dict(os.environ), None if mac else ())
     if changes is None:
-        raise BuildError(f'the developer tools use the macOS {sdk or "?"} SDK, which has no Metal 4; the build needs the macOS 26 '
-                         'SDK or later. Update Xcode from the App Store, or use the command line tools: sudo xcode-select -s '
+        raise BuildError(f'the developer tools {macos_sdk.unusable(sdk)[0]}. '
+                         'Update Xcode from the App Store, or use the command line tools: sudo xcode-select -s '
                          '/Library/Developer/CommandLineTools (if they are old too: sudo rm -rf /Library/Developer/CommandLineTools '
                          '&& xcode-select --install). xcode-select -p and xcrun --show-sdk-version show what is used')
     for name, value in changes.items() if mac else ():
@@ -454,7 +459,7 @@ import tools.finder_marks as finder_marks  # noqa: E402   what Finder puts on an
 import tools.app_info as app_info  # noqa: E402   an app's Info.plist, whatever its paths hold
 import tools.first_start as first_start  # noqa: E402   macOS reading a new app, done before the player opens it
 import tools.folder_check as folder_check  # noqa: E402   the disks of the work folder and of the app can hold the build
-from tools.failure_reason import failure_reason, macos_refused  # noqa: E402  the last error of a failed step, on its ERROR line
+from tools.failure_reason import failure_reason, last_lines, macos_refused  # noqa: E402  the last error of a failed step, on its ERROR line
 import tools.mac_memory as mac_memory  # noqa: E402   a game whose largest block of memory this Mac's GPU can never hold
 
 
@@ -1647,13 +1652,33 @@ def variant_folder(game):
     return Path.home()/'Library/Application Support/MacNativeGames'/APPS[game][2]/'shader-cache/rt-totk-native-v9-unverified/variants'
 
 
+def variant_sources_in(folder):
+    """Recorded variant sources in `folder` whose name is their SHA-256 (non-regular entries and mismatches left out)."""
+    folder = Path(folder)
+    try:
+        entries = sorted(folder.iterdir())
+    except (FileNotFoundError, NotADirectoryError):
+        return []
+    out = []
+    for p in entries:
+        if p.suffix != '.metal' or len(p.stem) != 64:
+            continue
+        try:
+            if not stat.S_ISREG(p.stat().st_mode):
+                continue
+            digest = sha256(p)
+        except FileNotFoundError:
+            continue
+        if digest == p.stem:
+            out.append(p)
+    return out
+
+
 def variant_sources(game):
     """The recorded variant sources whose name is their SHA-256 (anything else is left out). Compiled ahead with the
     startup shaders, they are loaded by the game instead of compiled when a draw first needs them: 80-225 ms each on the
     submit thread with a cold Metal cache, and most of those draws cannot be deferred (2026-10-22)."""
-    folder = variant_folder(game)
-    found = sorted(folder.glob('*.metal')) if folder.is_dir() else []
-    return [p for p in found if len(p.stem) == 64 and sha256(p) == p.stem]
+    return variant_sources_in(variant_folder(game))
 
 
 NO_METAL_COMPILER = ('no Metal shader compiler was found: it comes with an Xcode\'s Metal toolchain (Xcode > Settings > '
@@ -1741,7 +1766,25 @@ def step_shader_libs(tree, logs, *, version='v0', required=False, seed=None, pat
         digest = seed_sha256(src.parent, src.name, known)
         if not (libs/f'{digest}.metallib').is_file():
             todo.setdefault(digest, src)
-    variants = [] if ns2_game(version) or not patched_variants else variant_sources('botw' if version.startswith('botw') else 'totk')   # patched variants: TOTK / BotW only
+    variants = []
+    if patched_variants:
+        ns2 = ns2_game(version)
+        if ns2:
+            if version not in APPS:
+                raise BuildError(f'unknown Switch 2 game version for patched variants: {version}')
+            game = version
+        else:
+            game = 'botw' if version.startswith('botw') else 'totk'
+        seen = {}
+        for src in variant_sources(game):
+            seen.setdefault(src.stem, src)
+        if ns2:
+            # build_app.py runs mac_pipelines after step_shader_libs, so a clean first build records patched variants
+            # into build/mac-pipelines/<version>/cache/variants (nvn_mtl.m variant_record), and the next build or
+            # update (update_runtime.py --shader-libs / --seed) precompiles them into ShaderData-<version>.bundle here.
+            for src in variant_sources_in(tree/f'build/mac-pipelines/{version}/cache/variants'):
+                seen.setdefault(src.stem, src)
+        variants = sorted(seen.values(), key=lambda p: p.stem)
     for src in variants:
         if not (libs/f'{src.stem}.metallib').is_file():
             todo.setdefault(src.stem, src)
@@ -3032,7 +3075,7 @@ def step_app(tree, out, logs, *, version="v0", game='totk', game_data='app', gam
                 CFBundleVersion=str(expected['version'] + 1), LSMinimumSystemVersion='26.0', NSHighResolutionCapable=True,
                 LSApplicationCategoryType='public.app-category.action-games', LSSupportsGameMode=True,
                 GCSupportsControllerUserInteraction=True,
-                CFBundleLocalizations=list(GAME_LANGUAGES) + (['pt-BR'] if version in ('v143', 'botw190') else []))
+                CFBundleLocalizations=bundle_localizations(version))
     record_controller_access(info, game)
     icon = tree / 'build/AppIcon.icns'
     if icon.exists():
@@ -3046,7 +3089,7 @@ def step_app(tree, out, logs, *, version="v0", game='totk', game_data='app', gam
         info['MNGSourceCommit'] = commit   # app/launcher.m -> TOTK_SOURCE_COMMIT: the HUD box shows which commit the app is
     record_launcher_version(info)          # and, before it, the Launcher that built it
     record_update_source(info, tree.parent)
-    if version in ('v143', 'botw160', 'botw190') and native_5k is not None:
+    if version in ('v143', 'tk2', 'botw160', 'botw190', 'bw2') and native_5k is not None:
         info['MNGNative5K'] = native_5k   # explicit on/off survives runtime updates; absent means automatic
     import plistlib
     (tmp / 'Contents/Info.plist').write_bytes(app_info.dumps(info))
@@ -3652,7 +3695,7 @@ def main_ns2(args, dump):
         say(f'done in {(time.time() - t0) / 60:.0f} min: {out}; unsigned, install with ios/tools/install_device.py')
         return
     step_shader_libs(tree, logs, version=v)
-    replaced = step_app(tree, out, logs, version=v, game=v, game_data=args.mac_game_data or 'app', native_5k=args.native_5k if v == 'bw2' else None)
+    replaced = step_app(tree, out, logs, version=v, game=v, game_data=args.mac_game_data or 'app', native_5k=args.native_5k if v in ('tk2', 'bw2') else None)
     check_installed(out, logs, replaced, '4/4 app: ')
     step_warm_metal(tree, out, logs)
     say(f'done in {(time.time() - t0) / 60:.0f} min: {out}')
@@ -4031,14 +4074,27 @@ def parse_args(argv):
     return ap.parse_args(argv)
 
 
+def need_metal_compiler():
+    """Stops a build whose shaders are compiled into Metal libraries at its end, before its first step. Report 2107 (Ocarina of
+    Time, 2026-12-28) said it after 17 minutes, with the game's files imported and 42,959 shaders translated."""
+    if metal_compiler() is None:
+        raise BuildError("this game's shaders are compiled with Xcode's Metal compiler, which this Mac does not have: install the "
+                         'full Xcode and its Metal toolchain (Xcode > Settings > Components > Metal Toolchain, or xcodebuild '
+                         '-downloadComponent MetalToolchain), then build again. '
+                         '（这个游戏要用 Xcode 的 Metal 编译器编着色器，这台 Mac 上没有：请安装完整的 Xcode 和它的 Metal 工具链'
+                         '（Xcode › 设置 › 组件 › Metal Toolchain），再重新打包。）')
+
+
 def _build_standalone_ns2(args, source, version, executable, depth_mode):
-    codec_libraries(args.platform)   # its Makefile links opus, libvpx and dav1d; an iOS build's build_deps.py runs cmake
     import importlib.util
     folder = REPO / f'games/{version}'
     spec = importlib.util.spec_from_file_location(f'{version}_build', folder / 'build.py')
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     with port_errors():   # the port's checks say what stopped it; the player reads it on the ERROR line (#2070)
+        if args.platform == 'macos' and module.shader_mode() != 'none':
+            need_metal_compiler()
+        codec_libraries(args.platform)   # its Makefile links opus, libvpx and dav1d; an iOS build's build_deps.py runs cmake
         out, tree, expected, shader_chain = module.build(args, source)
     record_ns2_device_build(tree, out, dict(version=version, expected=expected, folder=folder,
                            executable=executable, depth_mode=depth_mode,
