@@ -279,7 +279,7 @@ class Pages(unittest.TestCase):
         # → GameTDB; test_launcher_gametdb_covers.py), else its built app's icon, from the player's own files: no game
         # art in the app (user 2026-12-01: "开源部分 不要有侵权资源"; tests/test_no_game_art.py)
         # (an add-on's own picture first, when the Launcher is built with one: test_launcher_cover_add_on_picture.py)
-        self.assertIn('        coverAddOn?.picturePath(game: game) ?? GameCovers.shared.path(game) ?? picturePath(of: app)'
+        self.assertIn('        coverAddOn?.picturePath(game: game) ?? SiteCovers.shared.path(game) ?? GameCovers.shared.path(game) ?? picturePath(of: app)'
                       '\n    }', home)
         # the band across a case's top says the console, Switch 1 or Switch 2, and the game's name is under the stage
         # (user 2026-12-11: "游戏名称 放下面 原来的地方 显示switch1 或者 2"; from 2026-12-02 the band named the game:

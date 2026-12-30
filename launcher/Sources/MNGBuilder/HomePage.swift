@@ -1,7 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// The first page: every game MNG Launcher builds, as cards. A case shows its box cover downloaded from GameTDB on this
+/// The first page: every game MNG Launcher builds, as cards. A case shows its picture cut from mac-native-games.com's
+/// cases.jpg (the same sprite the website's Cover Flow uses), else its box cover downloaded from GameTDB on this
 /// Mac, else its built app's picture (the icon its build made from the player's own files; the Launcher ships no game
 /// art). A game already built opens its actions; a game not built yet shows a plus that goes to the Build page with
 /// that game chosen (user 2026-11-12).
@@ -23,6 +24,8 @@ struct HomePage: View {
     @State private var threeD = Int(ProcessInfo.processInfo.environment["MNG_TEST_3D"] ?? "") ?? (coverAddOn?.startChoice ?? 0)
     /// The cases' GameTDB covers (GameCovers.swift): the page draws again when one arrives.
     @ObservedObject private var covers = GameCovers.shared
+    /// The cases' pictures cut from the website's cases.jpg (SiteCovers.swift): the page draws again when they arrive.
+    @ObservedObject private var siteCovers = SiteCovers.shared
     /// An add-on's own picture arriving (CoverAddOn.picturePath): the pictures it prepares change.
     @ObservedObject private var addOnChanges = CoverAddOnChanges.shared
 
@@ -303,8 +306,12 @@ struct HomePage: View {
         }
         // what an add-on draws, made ahead, the middle case first (user 2026-11-19: "不能都提前准备好吗？"); again when a
         // picture changes (a game built)
-        // the cases' covers from GameTDB, the middle case first then outwards, one download at a time (GameCovers)
-        .task { covers.fetch(CaseOrder.outwards(order, from: order.firstIndex(of: selected) ?? 0)) }
+        // the website's cases.jpg first (each launch checks whether the pictures or the games changed), then GameTDB
+        // for any game whose tile is not there yet
+        .task {
+            siteCovers.fetch()
+            covers.fetch(CaseOrder.outwards(order, from: order.firstIndex(of: selected) ?? 0))
+        }
         .task(id: picturePaths) {
             coverAddOn?.prepare(CaseOrder.outwards(picturePaths, from: order.firstIndex(of: selected) ?? 0))
         }
@@ -325,17 +332,18 @@ struct GameCard: View {
     /// every frame of a swipe (user 2026-11-19, "mac 也要这样优化吗" "改").
     @MainActor private static var iconPaths: [String: (stamp: Date?, path: String)] = [:]
     @ObservedObject private var covers = GameCovers.shared   // a cover that arrives redraws the case
+    @ObservedObject private var siteCovers = SiteCovers.shared   // so does a tile cut from the website's sprite
     @ObservedObject private var addOnChanges = CoverAddOnChanges.shared   // so does an add-on's picture
 
     private var picturePath: String? { Self.coverPath(game, app) }
 
     /// The case's picture: an add-on's own picture of the game when it has one (CoverAddOn.picturePath; the open-source
-    /// Launcher has no add-on), else its box cover from GameTDB, downloaded on this Mac (user 2026-12-02: "用 网上找图的
-    /// 开源方案" → GameTDB; GameCovers.swift), else its built app's icon, which its build made from the player's own game
-    /// files; else a plain case. No game's art is in the repository or the app (user 2026-12-01: "开源部分 不要有侵权资源",
-    /// "封面用玩家自己的游戏文件"; until then the official key art, fetched into every Launcher).
+    /// Launcher has no add-on), else the tile cut from mac-native-games.com's cases.jpg (SiteCovers.swift; the same
+    /// sprite the website's Cover Flow uses), else its box cover from GameTDB, downloaded on this Mac (user 2026-12-02:
+    /// "用 网上找图的 开源方案" → GameTDB; GameCovers.swift), else its built app's icon, which its build made from the
+    /// player's own game files; else a plain case. No game's art is in the repository or the app.
     @MainActor static func coverPath(_ game: String, _ app: InstalledReport.App?) -> String? {
-        coverAddOn?.picturePath(game: game) ?? GameCovers.shared.path(game) ?? picturePath(of: app)
+        coverAddOn?.picturePath(game: game) ?? SiteCovers.shared.path(game) ?? GameCovers.shared.path(game) ?? picturePath(of: app)
     }
 
     /// Where across the picture the front is cut: the add-on's place while the case shows the add-on's own picture,

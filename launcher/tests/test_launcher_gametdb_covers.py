@@ -197,7 +197,7 @@ class GameTDBCoverSources(unittest.TestCase):
 
     def test_the_cases_ask_gametdb_first_then_the_icon(self):
         home = (SOURCES / 'HomePage.swift').read_text()
-        self.assertIn('GameCovers.shared.path(game) ?? picturePath(of: app)', home)
+        self.assertIn('SiteCovers.shared.path(game) ?? GameCovers.shared.path(game) ?? picturePath(of: app)', home)
         self.assertRegex(home, r'covers\.fetch\(CaseOrder\.outwards\(order')
         covers = (SOURCES / 'GameCovers.swift').read_text()
         self.assertIn('GameTDB.download(id: id, chinese: T.zh', covers)

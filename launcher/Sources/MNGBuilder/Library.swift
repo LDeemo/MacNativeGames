@@ -4,6 +4,7 @@ struct SupportedGames: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject var model: Model
     @ObservedObject private var covers = GameCovers.shared
+    @ObservedObject private var siteCovers = SiteCovers.shared
     let navigate: (String) -> Void
     @State private var query = ""
     @State private var selection: String?

@@ -1,7 +1,7 @@
 """MNG Launcher: an add-on (make_app.py --add-on, CoverAddOn.swift) may hand a case its own picture, shown ahead of the
-window's GameTDB cover and the built app's icon (user 2026-12-02). The hook is generic: the open-source Launcher has no
-add-on (CoverAddOns.swift picks none), the protocol's default answers nil, and nothing here names a game or a server,
-so without an add-on every case is what it was (test_launcher_gametdb_covers.py)."""
+website's cases.jpg tile, the GameTDB cover and the built app's icon (user 2026-12-02). The hook is generic: the
+open-source Launcher has no add-on (CoverAddOns.swift picks none), the protocol's default answers nil, and nothing
+here names a game or a server, so without an add-on every case is what it was (test_launcher_gametdb_covers.py)."""
 import re
 import unittest
 
@@ -39,10 +39,11 @@ class AddOnPicture(unittest.TestCase):
     def test_the_add_on_s_picture_comes_first_then_gametdb_then_the_icon(self):
         found = re.findall(r'static func coverPath\(_ game: String, _ app: InstalledReport\.App\?\) -> String\? \{\n'
                            r'\s*(.+)\n\s*\}', self.home)
-        self.assertEqual(found, ['coverAddOn?.picturePath(game: game) ?? GameCovers.shared.path(game) ?? picturePath(of: app)'])
+        self.assertEqual(found, ['coverAddOn?.picturePath(game: game) ?? SiteCovers.shared.path(game) ?? GameCovers.shared.path(game) ?? picturePath(of: app)'])
         # the only way to a case's picture: every reader goes through coverPath
         code = without_comments(self.home)
         self.assertEqual(code.count('coverAddOn?.picturePath(game:'), 1)
+        self.assertEqual(code.count('SiteCovers.shared.path('), 1)
         self.assertEqual(code.count('GameCovers.shared.path('), 1)
 
     def test_the_add_on_s_centre_only_for_its_own_picture(self):
