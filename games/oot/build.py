@@ -1006,8 +1006,8 @@ def shader_steps(work,tree,logs,run,device=False,shared=None,mode='full'):
 
 def shader_jobs():
     """Translation workers and Metal compiles at once: the cores minus two (the runtime's own threads and the Metal
-    compiler service), 8 on this 10-core M4; 4 left most of the machine idle for 9 minutes of translation."""
-    return max(4, min(8, (os.cpu_count() or 4) - 2))
+    compiler service). 14 cores -> 12. At least 1, at most 32, matching prepare_ns2_seed.py and build_shader_libs.py."""
+    return max(1, min(32, (os.cpu_count() or 4) - 2))
 
 def library_image(args,out):
     """The RomFS image an earlier build put in the game library (package_app 'library': <folder>/oot/romfs.bin), to take

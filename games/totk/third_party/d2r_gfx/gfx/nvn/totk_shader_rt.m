@@ -816,25 +816,45 @@ static void variant_record(NSString *shader, NSDictionary *rq, NSDictionary *ref
    TOTK_RT_URGENT_FIRST=0 lets it run on), a queued job of the same shader taken out of
    its line, so those draws wait in parallel instead of translating and compiling one after another on the submit
    thread behind the background line (entering an area: 157 libraries, 6.3 s on the submit thread, 2026-10-22). */
-#define RT_BG_MAX 8
+#define RT_BG_MAX 32   // arrays below; Mac default is cores minus 2, env may raise up to this
 #if TARGET_OS_IPHONE
 #define RT_BG_DEFAULT 2       // the device: its startup shaders hold almost everything, and each worker translates in the app's own memory
 #define RT_URGENT_DEFAULT 2
-#else
-#define RT_BG_DEFAULT 4   // 2 left draws waiting to be shown for 13-15 s after flying into an area; 4 halved the skipped draws (2026-10-22)
-#define RT_URGENT_DEFAULT 4
 #endif
-/* Background translator services (each its own translator process and serial queue): TOTK_RT_BG_WORKERS, 1-8. */
-static int rt_bg_workers(void) {
-    static int n;
-    if (!n) { const char *e = getenv("TOTK_RT_BG_WORKERS"); n = e ? atoi(e) : RT_BG_DEFAULT; n = n < 1 ? 1 : n > RT_BG_MAX ? RT_BG_MAX : n; }
+/* Cores minus two, at least 1 and at most RT_BG_MAX: 14 cores -> 12 translator services. */
+static int rt_core_workers(void) {
+    int n = (int)NSProcessInfo.processInfo.activeProcessorCount - 2;
+    if (n < 1) n = 1;
+    if (n > RT_BG_MAX) n = RT_BG_MAX;
     return n;
 }
-#define RT_URGENT_MAX 8
-/* Urgent translator services: TOTK_RT_URGENT_WORKERS, 1-8. */
+/* Background translator services (each its own translator process and serial queue): TOTK_RT_BG_WORKERS, else cores minus 2 on the Mac. */
+static int rt_bg_workers(void) {
+    static int n;
+    if (!n) {
+        const char *e = getenv("TOTK_RT_BG_WORKERS");
+#if TARGET_OS_IPHONE
+        n = e ? atoi(e) : RT_BG_DEFAULT;
+#else
+        n = e ? atoi(e) : rt_core_workers();
+#endif
+        n = n < 1 ? 1 : n > RT_BG_MAX ? RT_BG_MAX : n;
+    }
+    return n;
+}
+#define RT_URGENT_MAX 32
+/* Urgent translator services: TOTK_RT_URGENT_WORKERS, else cores minus 2 on the Mac. */
 static int rt_urgent_workers(void) {
     static int n;
-    if (!n) { const char *e = getenv("TOTK_RT_URGENT_WORKERS"); n = e ? atoi(e) : RT_URGENT_DEFAULT; n = n < 1 ? 1 : n > RT_URGENT_MAX ? RT_URGENT_MAX : n; }
+    if (!n) {
+        const char *e = getenv("TOTK_RT_URGENT_WORKERS");
+#if TARGET_OS_IPHONE
+        n = e ? atoi(e) : RT_URGENT_DEFAULT;
+#else
+        n = e ? atoi(e) : rt_core_workers();
+#endif
+        n = n < 1 ? 1 : n > RT_URGENT_MAX ? RT_URGENT_MAX : n;
+    }
     return n;
 }
 static _Atomic int g_rt_urgent_busy;   // urgent jobs queued or running: the background line does not start new jobs meanwhile

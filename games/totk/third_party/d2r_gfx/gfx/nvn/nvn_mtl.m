@@ -9555,7 +9555,7 @@ static void plib_kick(NSString *pc, int stage) {   // submission thread
     g_plib_kicked++;
     static dispatch_queue_t q; static dispatch_semaphore_t slots; static dispatch_once_t once;
     dispatch_once(&once, ^{
-        long n = (long)NSProcessInfo.processInfo.activeProcessorCount - 2; if (n > 8) n = 8; if (n < 1) n = 1;   // warm_threads()
+        long n = (long)NSProcessInfo.processInfo.activeProcessorCount - 2; if (n < 1) n = 1; if (n > 32) n = 32;   // cores minus 2, as warm_threads()
         slots = dispatch_semaphore_create(n);
         q = dispatch_queue_create("totk.predicted-libraries", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_CONCURRENT, QOS_CLASS_USER_INITIATED, 0));
     });
@@ -12989,8 +12989,8 @@ static NvShader *warm_shader(NSMutableDictionary<NSString *, NvShader *> *dict, 
    compiles many new libraries, and what one compiles while another that opened it first is running is lost when that
    one quits. build_app.py compiles the seed once at packaging time from the game binary's folder, with no other program
    using the store: tools/warm_metal_cache.m.) Once the player is in the world (mtl_warm_wait returned) at most 2 threads go on, so the
-   rest of the warm-up does not take the game's cores. TOTK_WARM_THREADS=<n> (1 = one thread as before); default 8 on the
-   Mac (at most the core count minus 2), 1 on iOS (prebuilt libraries, nothing to compile) except Ocarina of Time on iOS
+   rest of the warm-up does not take the game's cores. TOTK_WARM_THREADS=<n> (1 = one thread as before); default on the
+   Mac is the core count minus 2 (14 cores -> 12), 1 on iOS (prebuilt libraries, nothing to compile) except Ocarina of Time on iOS
    (cores minus 2, at most 4: about 20,000 pipelines taken from the device archive before the title, 2026-11-13). */
 enum { WARM_BLOCK = 512 };   // rows per block: the shaders of a block load in parallel, then its pipelines, then its other rows in order
 static _Atomic int g_warm_in_play;
@@ -13006,7 +13006,7 @@ static int warm_threads(void) {
 #elif TARGET_OS_IPHONE
         int d = 1;
 #else
-        int d = (int)NSProcessInfo.processInfo.activeProcessorCount - 2; if (d > 8) d = 8; if (d < 1) d = 1;
+        int d = (int)NSProcessInfo.processInfo.activeProcessorCount - 2; if (d < 1) d = 1;
 #endif
         n = e && *e ? atoi(e) : d; if (n < 1) n = 1; if (n > 32) n = 32;
     });
@@ -13743,7 +13743,7 @@ int mtl_pipeline_archive_tool(int argc, char **argv) {
     if ([seedMetadata isKindOfClass:NSDictionary.class] && seedMetadata[@"nvn_depth_mode"])
         offline_depth_mode([seedMetadata[@"nvn_depth_mode"] isKindOfClass:NSString.class] ? [seedMetadata[@"nvn_depth_mode"] UTF8String] : NULL);
     const char *host = getenv("TOTK_PIPELINE_ARCHIVE_HOST");
-    /* Both on warm_threads() threads (8 on an M4; TOTK_WARM_THREADS=1 for one). The device's libraries went one at a time
+    /* Both on warm_threads() threads (cores minus 2 on the Mac; TOTK_WARM_THREADS=1 for one). The device's libraries went one at a time
        until 2026-11-01: Breath of the Wild 1.6.0's two runs for an iPad took 332 s + 187 s, on 8 threads 62 s + 49 s, with
        the same 248 recorded variants and the second run's 30,077 files byte for byte the same (the first run's pipelines
        are not used: only its recorded variants are). */
